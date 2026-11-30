@@ -134,7 +134,9 @@ def register_dynamic_tools(mcp_server: MCPServer) -> None:
             operation: Search term or operation description
 
         Returns:
-            Matching tools with usage instructions
+            Matching tools with usage instructions. At most 20 tools are
+            listed; count is the number of matches, and when it is higher,
+            not_shown and note say how many were left out.
         """
         op = operation.lower().strip()
 
@@ -604,7 +606,7 @@ def register_dynamic_tools(mcp_server: MCPServer) -> None:
                 "categories": list(tool_catalog.keys()),
             }
 
-        return {
+        response: dict[str, Any] = {
             "found": True,
             "count": len(matches),
             "tools": [
@@ -613,6 +615,17 @@ def register_dynamic_tools(mcp_server: MCPServer) -> None:
             ],
             "usage": "Use execute_fortimanager_tool(tool_name, parameters) to run a tool",
         }
+        not_shown = len(matches) - 20
+        if not_shown > 0:
+            # No parameter pages past the cap, so the caller is told to narrow.
+            response["not_shown"] = not_shown
+            response["note"] = (
+                f"Only 20 of the {len(matches)} matching tools are listed. A term that "
+                "holds a category name, such as policy, lists that whole category again: "
+                "search with another word of a tool's name, such as local or service, to "
+                "list the others."
+            )
+        return response
 
     @mcp_server.tool()
     async def list_fortimanager_categories() -> dict[str, Any]:
