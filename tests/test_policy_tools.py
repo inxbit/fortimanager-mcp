@@ -685,6 +685,144 @@ class TestPackageTools:
         assert result["status"] == "success"
         assert "message" in result
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "devices",
+        [
+            [{"name": " fw 1 ", "vdom": ""}],
+            [{"vdom": "root"}],
+            [{}],
+        ],
+    )
+    async def test_assign_package_refuses_a_malformed_device_list(
+        self, mock_client: MagicMock, mock_fmg_instance: MagicMock, devices: list[Any]
+    ) -> None:
+        """The list is checked as the install and preview scopes are (#150)."""
+        mock_fmg_instance.update.return_value = (0, {})
+        with patch("fortimanager_mcp.tools.policy_tools.get_fmg_client", return_value=mock_client):
+            result = await policy_tools.assign_package(
+                adom="root", package="default", devices=devices
+            )
+
+        assert result["status"] == "error"
+        assert result["error_code"] == "validation_error"
+        mock_fmg_instance.update.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_assign_package_still_sends_an_empty_device_list(
+        self, mock_client: MagicMock, mock_fmg_instance: MagicMock
+    ) -> None:
+        """Control: an empty list is sent and answered as before. There is no
+        unassign tool, so it may be how a caller clears the targets; what
+        FortiManager does with it was not measured (#150 item 1)."""
+        mock_fmg_instance.update.return_value = (0, {})
+        with patch("fortimanager_mcp.tools.policy_tools.get_fmg_client", return_value=mock_client):
+            result = await policy_tools.assign_package(adom="root", package="default", devices=[])
+
+        assert result == {
+            "status": "success",
+            "message": "Package default assigned to 0 device(s)",
+        }
+        mock_fmg_instance.update.assert_called_once_with(
+            "/pm/pkg/adom/root/default", **{"scope member": []}
+        )
+
+    @pytest.mark.asyncio
+    async def test_assign_package_sends_a_valid_device_list_as_given(
+        self, mock_client: MagicMock, mock_fmg_instance: MagicMock
+    ) -> None:
+        mock_fmg_instance.update.return_value = (0, {})
+        with patch("fortimanager_mcp.tools.policy_tools.get_fmg_client", return_value=mock_client):
+            result = await policy_tools.assign_package(
+                adom="root",
+                package="Branch-Policy",
+                devices=[
+                    {"name": "FGT-Branch1", "vdom": "root"},
+                    {"name": "FGT-Branch2", "vdom": "root"},
+                ],
+            )
+
+        assert result == {
+            "status": "success",
+            "message": "Package Branch-Policy assigned to 2 device(s)",
+        }
+        mock_fmg_instance.update.assert_called_once_with(
+            "/pm/pkg/adom/root/Branch-Policy",
+            **{
+                "scope member": [
+                    {"name": "FGT-Branch1", "vdom": "root"},
+                    {"name": "FGT-Branch2", "vdom": "root"},
+                ]
+            },
+        )
+
+    @pytest.mark.asyncio
+    async def test_assign_package_sends_what_was_checked(
+        self, mock_client: MagicMock, mock_fmg_instance: MagicMock
+    ) -> None:
+        """The check strips a padded name and vdom; the stripped list is sent."""
+        mock_fmg_instance.update.return_value = (0, {})
+        with patch("fortimanager_mcp.tools.policy_tools.get_fmg_client", return_value=mock_client):
+            result = await policy_tools.assign_package(
+                adom="root",
+                package="default",
+                devices=[{"name": " FGT-Branch1 ", "vdom": " root "}],
+            )
+
+        assert result["status"] == "success"
+        assert mock_fmg_instance.update.call_args.kwargs["scope member"] == [
+            {"name": "FGT-Branch1", "vdom": "root"}
+        ]
+
+    @pytest.mark.asyncio
+    async def test_create_package_sends_the_checked_ngfw_mode(
+        self, mock_client: MagicMock, mock_fmg_instance: MagicMock
+    ) -> None:
+        mock_fmg_instance.add.return_value = (0, {})
+        with patch("fortimanager_mcp.tools.policy_tools.get_fmg_client", return_value=mock_client):
+            result = await policy_tools.create_package(
+                adom="root", name="pkg1", ngfw_mode=" Policy-Based "
+            )
+
+        assert result["status"] == "success"
+        settings = mock_fmg_instance.add.call_args.kwargs["data"]["package settings"]
+        assert settings["ngfw-mode"] == "policy-based"
+
+    @pytest.mark.asyncio
+    async def test_create_package_refuses_an_unknown_ngfw_mode(
+        self, mock_client: MagicMock, mock_fmg_instance: MagicMock
+    ) -> None:
+        mock_fmg_instance.add.return_value = (0, {})
+        with patch("fortimanager_mcp.tools.policy_tools.get_fmg_client", return_value=mock_client):
+            result = await policy_tools.create_package(
+                adom="root", name="pkg1", ngfw_mode="whatever"
+            )
+
+        assert result["status"] == "error"
+        assert result["error_code"] == "validation_error"
+        mock_fmg_instance.add.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("ngfw_mode", ["profile-based", "policy-based"])
+    async def test_create_package_sends_a_valid_ngfw_mode(
+        self, mock_client: MagicMock, mock_fmg_instance: MagicMock, ngfw_mode: str
+    ) -> None:
+        mock_fmg_instance.add.return_value = (0, {})
+        with patch("fortimanager_mcp.tools.policy_tools.get_fmg_client", return_value=mock_client):
+            result = await policy_tools.create_package(
+                adom="root", name="pkg1", ngfw_mode=ngfw_mode
+            )
+
+        assert result["status"] == "success"
+        mock_fmg_instance.add.assert_called_once_with(
+            "/pm/pkg/adom/root",
+            data={
+                "name": "pkg1",
+                "type": "pkg",
+                "package settings": {"ngfw-mode": ngfw_mode, "central-nat": "disable"},
+            },
+        )
+
 
 class TestClonePackage:
     """clone_package: dst_name, an unassigned clone, per-policy targets kept.

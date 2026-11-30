@@ -38,6 +38,7 @@ from fortimanager_mcp.utils.validation import (
     validate_install_on,
     validate_install_scope,
     validate_move_position,
+    validate_ngfw_mode,
     validate_object_name,
     validate_package_name,
     validate_policy_id,
@@ -180,6 +181,7 @@ async def create_package(
     try:
         adom = validate_adom(adom)
         name = validate_package_name(name)
+        ngfw_mode = validate_ngfw_mode(ngfw_mode)
         client = _get_client()
 
         package_settings = {
@@ -416,7 +418,8 @@ async def assign_package(
     Args:
         adom: ADOM name
         package: Package name
-        devices: Target devices [{"name": "FGT1", "vdom": "root"}, ...]
+        devices: Target devices [{"name": "FGT1", "vdom": "root"}, ...]:
+            the keys ``name`` and ``vdom`` only; an empty list is sent as given
 
     Returns:
         dict: Assignment result with keys:
@@ -436,6 +439,10 @@ async def assign_package(
     try:
         adom = validate_adom(adom)
         package = validate_package_name(package)
+        # An empty list is sent as before: there is no unassign tool, so it
+        # may be how a caller clears the targets (unmeasured, #150 item 1).
+        if not isinstance(devices, list) or devices:
+            devices = validate_install_scope(devices)
         client = _get_client()
         await client.assign_package(adom, package, devices)
 
