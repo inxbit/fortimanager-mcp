@@ -262,7 +262,7 @@ This is particularly useful when:
 - Most of your work is within one specific ADOM
 - You want to avoid repeatedly specifying the ADOM in each tool call
 
-If not set, defaults to `root` (the global ADOM).
+If not set, defaults to `root`. `root` is FortiManager's default ADOM, not the Global ADOM.
 
 ### Default Device
 
