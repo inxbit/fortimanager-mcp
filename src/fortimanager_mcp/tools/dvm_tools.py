@@ -785,7 +785,7 @@ async def add_device(
         # Sanitize: strip credentials before returning. FMG may echo the
         # submitted device object back (including plaintext credentials), so
         # sanitize that dict too rather than trusting it.
-        echoed = result.get("device")
+        echoed = result.get("device") if isinstance(result, dict) else None
         device_safe = {
             k: v
             for k, v in (echoed if isinstance(echoed, dict) else device_config).items()
@@ -795,7 +795,7 @@ async def add_device(
         return {
             "status": "success",
             "device": device_safe,
-            "task_id": result.get("taskid"),
+            "task_id": result.get("taskid") if isinstance(result, dict) else None,
             "message": f"Device {name} added successfully",
         }
     except Exception as e:
@@ -1634,7 +1634,7 @@ async def delete_device(
 
         return {
             "status": "success",
-            "task_id": result.get("taskid"),
+            "task_id": result.get("taskid") if isinstance(result, dict) else None,
             "message": f"Device {device} deleted successfully",
         }
     except Exception as e:
@@ -1715,7 +1715,7 @@ async def add_devices_bulk(
         # Reporting it as "added" claimed an outcome the appliance had
         # not reached (#78 on the group tools, same class). task_id is
         # the channel that carries the real answer.
-        task_id = result.get("taskid")
+        task_id = result.get("taskid") if isinstance(result, dict) else None
         return {
             "status": "success",
             "requested_count": len(devices_safe),
@@ -1781,7 +1781,7 @@ async def delete_devices_bulk(
         # Same as add_devices_bulk above: this is a task submission, not
         # a completed delete, so the only honest number is how many were
         # asked for.
-        task_id = result.get("taskid")
+        task_id = result.get("taskid") if isinstance(result, dict) else None
         return {
             "status": "success",
             "requested_count": len(devices),

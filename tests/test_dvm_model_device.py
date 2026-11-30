@@ -1254,3 +1254,70 @@ class TestAddAnswerThatIsNotADict:
         assert result["status"] == "success", result
         assert result["device"]["name"] == "branch1"
         assert "partially_created" not in result
+
+
+class TestDeviceAnswerThatIsNotADict:
+    """The request went out and its answer carries no dict. add_device,
+    delete_device and the two bulk tools read the task id (add_device also
+    the echoed device) from it. They report the request as add_model_device
+    does (see TestAddAnswerThatIsNotADict), not an internal error for an add
+    or delete that was sent."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("answer", [None, [], "OK"])
+    async def test_add_device(self, answer: Any) -> None:
+        client = MagicMock()
+        client.add_device = AsyncMock(return_value=answer)
+        with patch.object(dvm_tools, "get_fmg_client", return_value=client):
+            result = await dvm_tools.add_device(
+                adom="root",
+                name="branch1",
+                ip="192.0.2.10",
+                admin_user="admin",
+                admin_pass="Pw-made-up-77",
+            )
+        client.add_device.assert_awaited_once()
+        assert result["status"] == "success", result
+        assert result["task_id"] is None
+        assert result["device"]["name"] == "branch1"
+        assert "Pw-made-up-77" not in json.dumps(result)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("answer", [None, [], "OK"])
+    async def test_delete_device(self, answer: Any) -> None:
+        client = MagicMock()
+        client.delete_device = AsyncMock(return_value=answer)
+        with patch.object(dvm_tools, "get_fmg_client", return_value=client):
+            result = await dvm_tools.delete_device(adom="root", device="branch1")
+        client.delete_device.assert_awaited_once()
+        assert result == {
+            "status": "success",
+            "task_id": None,
+            "message": "Device branch1 deleted successfully",
+        }
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("answer", [None, [], "OK"])
+    async def test_add_devices_bulk(self, answer: Any) -> None:
+        client = MagicMock()
+        client.add_device_list = AsyncMock(return_value=answer)
+        with patch.object(dvm_tools, "get_fmg_client", return_value=client):
+            result = await dvm_tools.add_devices_bulk(
+                adom="root", devices=[{"name": "branch1", "ip": "192.0.2.10"}]
+            )
+        client.add_device_list.assert_awaited_once()
+        assert result["status"] == "success", result
+        assert result["requested_count"] == 1
+        assert result["task_id"] is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("answer", [None, [], "OK"])
+    async def test_delete_devices_bulk(self, answer: Any) -> None:
+        client = MagicMock()
+        client.delete_device_list = AsyncMock(return_value=answer)
+        with patch.object(dvm_tools, "get_fmg_client", return_value=client):
+            result = await dvm_tools.delete_devices_bulk(adom="root", devices=["branch1"])
+        client.delete_device_list.assert_awaited_once()
+        assert result["status"] == "success", result
+        assert result["requested_count"] == 1
+        assert result["task_id"] is None
