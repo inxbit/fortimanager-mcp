@@ -619,6 +619,14 @@ def validate_device_dict_list(devices: Any) -> list[dict[str, Any]]:
     return cast(list[dict[str, Any]], devices)
 
 
+def _device_or_group_name(name: str) -> str:
+    """A device name ("name[vdom]" included) or, failing that, a group name."""
+    try:
+        return validate_device_name(name)
+    except ValidationError:
+        return validate_object_name(name, "device group")
+
+
 def validate_install_scope(devices: Any) -> list[dict[str, str]]:
     """Check an install/preview scope: a non-empty list of {"name", "vdom"} dicts.
 
@@ -627,6 +635,11 @@ def validate_install_scope(devices: Any) -> list[dict[str, str]]:
 
     An empty scope is refused rather than sent: the preview staging call
     accepts it and spawns a task that has nothing to stage.
+
+    An entry with a vdom is a device. An entry without one may also be a
+    device group, as validate_install_on reads it, so its name passes as a
+    device name ("name[vdom]" included) or as a group name, which may hold
+    spaces and parentheses (#150).
     """
     devices = validate_device_dict_list(devices)
     if not devices:
@@ -643,7 +656,8 @@ def validate_install_scope(devices: Any) -> list[dict[str, str]]:
             raise ValidationError(f"devices[{index}] has unknown keys {sorted(extra, key=str)}")
         # A new dict with the validated (stripped) values: what was checked
         # is what is sent.
-        entry = {"name": validate_device_name(device["name"])}
+        check = validate_device_name if "vdom" in device else _device_or_group_name
+        entry = {"name": check(device["name"])}
         if "vdom" in device:
             vdom = device["vdom"]
             if isinstance(vdom, str):

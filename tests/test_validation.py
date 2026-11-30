@@ -1543,11 +1543,21 @@ class TestInstallScope:
             [{"name": "bad/name"}],
             [{"name": "branch1", "vdom": "root/../x"}],
             [{"name": "branch1", "vdom": 3}],
+            [{"name": "branch 1", "vdom": "root"}],
+            [{"name": ".."}],
         ],
     )
     def test_a_bad_scope_is_refused(self, bad):
         with pytest.raises(ValidationError):
             validate_install_scope(bad)
+
+    @pytest.mark.parametrize("group", ["EMEA Spokes", "Branches (DE)"])
+    def test_an_entry_without_vdom_may_be_a_device_group(self, group):
+        """Read as validate_install_on reads it (#150)."""
+        assert validate_install_scope([{"name": f" {group} "}]) == [{"name": group}]
+
+    def test_a_name_with_a_vdom_suffix_still_passes(self):
+        assert validate_install_scope([{"name": "branch1[root]"}]) == [{"name": "branch1[root]"}]
 
 
 class TestInstallOn:

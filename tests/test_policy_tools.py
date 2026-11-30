@@ -799,6 +799,9 @@ class TestPackageTools:
             [{"name": " fw 1 ", "vdom": ""}],
             [{"vdom": "root"}],
             [{}],
+            # With a vdom the entry is a device: a space is not allowed.
+            [{"name": "fw 1", "vdom": "root"}],
+            [{"name": "emea/spokes"}],
         ],
     )
     async def test_assign_package_refuses_a_malformed_device_list(
@@ -861,6 +864,44 @@ class TestPackageTools:
                     {"name": "FGT-Branch2", "vdom": "root"},
                 ]
             },
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("group", ["EMEA Spokes", "Branches (DE)"])
+    async def test_assign_package_sends_a_device_group_whose_name_has_a_space(
+        self, mock_client: MagicMock, mock_fmg_instance: MagicMock, group: str
+    ) -> None:
+        """An entry without vdom may be a device group, checked as a group
+        name as validate_install_on and create_device_group check it."""
+        mock_fmg_instance.update.return_value = (0, {})
+        with patch("fortimanager_mcp.tools.policy_tools.get_fmg_client", return_value=mock_client):
+            result = await policy_tools.assign_package(
+                adom="root", package="default", devices=[{"name": group}]
+            )
+
+        assert result == {
+            "status": "success",
+            "message": "Package default assigned to 1 device(s)",
+        }
+        mock_fmg_instance.update.assert_called_once_with(
+            "/pm/pkg/adom/root/default", **{"scope member": [{"name": group}]}
+        )
+
+    @pytest.mark.asyncio
+    async def test_assign_package_still_sends_a_name_with_a_vdom_suffix(
+        self, mock_client: MagicMock, mock_fmg_instance: MagicMock
+    ) -> None:
+        """Control: sent on main, and what FortiManager does with it in a
+        scope member was not measured, so it is not refused."""
+        mock_fmg_instance.update.return_value = (0, {})
+        with patch("fortimanager_mcp.tools.policy_tools.get_fmg_client", return_value=mock_client):
+            result = await policy_tools.assign_package(
+                adom="root", package="default", devices=[{"name": "fw1[root]"}]
+            )
+
+        assert result["status"] == "success"
+        mock_fmg_instance.update.assert_called_once_with(
+            "/pm/pkg/adom/root/default", **{"scope member": [{"name": "fw1[root]"}]}
         )
 
     @pytest.mark.asyncio
