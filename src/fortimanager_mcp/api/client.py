@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from pyFMG.fortimgr import FortiManager
+from pyFMG.fortimgr import FMGResponseNotFormedCorrect, FortiManager
 from requests import Response
 from requests.exceptions import ConnectTimeout as RequestsConnectTimeout
 from urllib3.exceptions import ConnectTimeoutError, MaxRetryError
@@ -337,7 +337,12 @@ class FortiManagerClient:
                     "No authentication provided. Set API token or username/password."
                 )
 
-            code, _ = await self._run_fmg_call(self._fmg.login)
+            try:
+                code, _ = await self._run_fmg_call(self._fmg.login)
+            except FMGResponseNotFormedCorrect as e:
+                # pyfmg found no status in the reply to the login. Its text
+                # names a Python KeyError, not anything FortiManager said.
+                raise ConnectionError("the reply to the login carried no status") from e
 
             if code != 0:
                 raise self._login_failure(self._fmg)

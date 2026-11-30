@@ -41,6 +41,9 @@ class Wire:
         self.login = (0, "OK")
         #: The session an accepted login opens.
         self.session: str | None = "session-for-tests"
+        #: The result member of the reply to a login, in place of the one
+        #: built from ``login``.
+        self.login_result: dict[str, Any] | None = None
         #: url -> (code, message, data) for everything that is not a login.
         self.answers: dict[str, tuple[int, str, Any]] = {
             "/sys/status": (0, "OK", {"Hostname": "fmg-01", "Version": "v7.6.5-build3653"}),
@@ -63,6 +66,8 @@ class Wire:
             result: dict[str, Any] = {"status": {"code": code, "message": message}, "url": url}
             if code == 0 and self.session:
                 reply["session"] = self.session
+            if self.login_result is not None:
+                result = self.login_result
         else:
             code, message, data = self.answers.get(url, (0, "OK", {}))
             result = {"status": {"code": code, "message": message}, "url": url}

@@ -270,6 +270,24 @@ async def test_a_login_answered_without_a_session_is_a_connection_error(wire: Wi
     )
 
 
+async def test_a_login_reply_without_a_status_is_named_for_it(
+    wire: Wire, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """pyfmg raises on it with a text of its own that names a Python KeyError.
+    Whether FortiManager sends such a reply was not measured."""
+    wire.session = None
+    wire.login_result = {"url": "sys/login/user"}
+    client = new_client("session")
+    monkeypatch.setattr(system_tools, "get_fmg_client", lambda: client)
+    result = await system_tools.get_system_status()
+    assert result == {
+        "status": "error",
+        "error_code": "connection_error",
+        "message": "Failed to connect to FortiManager: the reply to the login carried no status",
+    }
+    assert wire.logins() == 1
+
+
 @BOTH
 async def test_a_refused_connection_is_not_an_authentication_error(wire: Wire, auth: str) -> None:
     wire.refuses = True
