@@ -906,9 +906,15 @@ async def _created_by_this_call(
     True only if the name was absent before the add and a device with this
     name and serial is there now. None if a device with this name is there
     but that cannot be shown (it may have existed already, or carry another
-    serial); False if none is there.
+    serial); False if none is there, or if the lookup failed.
+
+    A rejected login is a failed lookup here: the add was sent, so the
+    answer about it stays, and no request follows that would log in again.
     """
-    state, record = await _lookup_device(client, adom, name)
+    try:
+        state, record = await _lookup_device(client, adom, name)
+    except AuthenticationError:
+        return False
     if state is not True:
         return False
     if absent_before and str(record.get("sn") or "").upper() == serial:

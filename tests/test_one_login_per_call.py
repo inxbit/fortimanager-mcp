@@ -205,3 +205,92 @@ async def test_add_model_device_stops_at_a_rejected_login_after_the_first_lookup
         "message": REFUSED["token"],
         "error_code": "authentication_error",
     }
+
+
+#: The add of a model device with a saved blueprint runs as task 77, which
+#: ends in error with one failed step.
+ADD_TASK = "/task/task/77"
+
+
+def _add_answers(wire: Wire) -> None:
+    wire.answers["/dvmdb/adom/root/device/branch9"] = (-3, "Object does not exist", None)
+    wire.answers["/dvmdb/adom/root/device"] = (0, "OK", [])
+    wire.answers["/pm/config/adom/root/obj/fmg/device/blueprint/branch_bp"] = (
+        0,
+        "OK",
+        {"name": "branch_bp"},
+    )
+    wire.answers["/dvm/cmd/add/device"] = (0, "OK", {"taskid": 77})
+    wire.answers[ADD_TASK] = (
+        0,
+        "OK",
+        {
+            "id": 77,
+            "state": "error",
+            "line": [
+                {
+                    "history": [
+                        {
+                            "state": 5,
+                            "detail": "2026-11-30 10:00:00:Pre-run CLI template "
+                            "[branch_cli] error: example",
+                        }
+                    ]
+                }
+            ],
+        },
+    )
+
+
+async def test_a_rejected_login_after_a_failed_add_task_keeps_the_task_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The add was sent and its task failed. The lookup after it, which says
+    whether the add left a device behind, meets a rejected login: what that
+    lookup would have said is unknown, and the answer about the task stays."""
+    wire = _SessionEndsAfter(ADD_TASK)
+    _add_answers(wire)
+    _answer_with(monkeypatch, wire)
+    client = new_client("token")
+    monkeypatch.setattr(dvm_tools, "get_fmg_client", lambda: client)
+    result = await dvm_tools.add_model_device(
+        adom="root",
+        name="branch9",
+        serial_number="FGVM020000123459",
+        device_blueprint="branch_bp",
+        confirm=True,
+    )
+    # Accepted once, rejected once at the lookup, and nothing after it.
+    assert wire.calls.count(("get", "/sys/status")) == 2
+    assert result == {
+        "status": "error",
+        "error_code": "model_device_task_failed",
+        "task_id": 77,
+        "task_state": "error",
+        "task_errors": ["Pre-run CLI template [branch_cli] error: example"],
+        "partially_created": False,
+        "message": "Adding model device branch9 did not complete cleanly",
+    }
+
+
+async def test_a_rejected_login_after_a_failed_add_keeps_the_add_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The add was sent and FortiManager answered it with an error. The
+    lookup after it meets a rejected login: the answer is the add's error,
+    and the rejection does not escape the tool."""
+    wire = _SessionEndsAfter("/dvm/cmd/add/device")
+    _add_answers(wire)
+    wire.answers["/dvm/cmd/add/device"] = (-1, "Internal error", None)
+    _answer_with(monkeypatch, wire)
+    client = new_client("token")
+    monkeypatch.setattr(dvm_tools, "get_fmg_client", lambda: client)
+    result = await dvm_tools.add_model_device(
+        adom="root", name="branch9", serial_number="FGVM020000123459"
+    )
+    assert wire.calls.count(("get", "/sys/status")) == 2
+    assert result == {
+        "status": "error",
+        "error_code": "api_error",
+        "message": "Internal server error occurred",
+    }
