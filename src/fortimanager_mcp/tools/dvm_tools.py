@@ -264,6 +264,10 @@ _BLUEPRINT_LIST_FIELDS = frozenset(
 )
 #: dvm/cmd/add/device flags (8.0 dvmcmd ADD_DEV_FLAGS_OPTIONS subset).
 _ADD_DEVICE_FLAGS = frozenset({"none", "create_task", "nonblocking", "log_dev"})
+#: What add_device accepts as a serial number: letters, digits and hyphens.
+#: No product prefix: add_device takes any platform, and the hyphenated VM
+#: forms (FAZ-VM..., FMG-VM...) are serials too. No prefix list was measured.
+_ADD_DEVICE_SERIAL_PATTERN = re.compile(r"[A-Za-z0-9-]{1,64}", re.ASCII)
 _BLUEPRINT_PROV_TYPES = frozenset({"none", "templates", "template-group"})
 #: String attributes that name an ADOM object. Each one is looked up by URL
 #: before the add (see _check_blueprint_references), so it is held to the
@@ -691,6 +695,17 @@ async def search_devices(
 # =============================================================================
 
 
+def _check_add_device_serial(serial: str) -> str:
+    """Refuse only what cannot be a serial number; return it stripped."""
+    serial = serial.strip()
+    if not _ADD_DEVICE_SERIAL_PATTERN.fullmatch(serial):
+        raise ValidationError(
+            "serial_number must be 1 to 64 letters, digits or hyphens, "
+            "with no space or control character"
+        )
+    return serial
+
+
 @mcp.tool()
 async def add_device(
     adom: str,
@@ -714,7 +729,7 @@ async def add_device(
         name: Device display name
         ip: Device IP address (for real device connection)
         serial_number: Device serial number (for model device or validation);
-            checked against the FortiGate/Fortinet serial format
+            1 to 64 letters, digits or hyphens, sent stripped
         admin_user: Admin username for device connection
         admin_pass: Admin password for device connection
         description: Device description
@@ -749,9 +764,9 @@ async def add_device(
     try:
         adom = validate_adom(adom)
         name = validate_device_name(name)
-        # The checks add_model_device applies to the same two arguments.
         if serial_number:
-            serial_number = validate_device_serial(serial_number)
+            serial_number = _check_add_device_serial(serial_number)
+        # The flag check add_model_device applies.
         bad_flags = set(flags or []) - _ADD_DEVICE_FLAGS
         if bad_flags:
             raise ValidationError(

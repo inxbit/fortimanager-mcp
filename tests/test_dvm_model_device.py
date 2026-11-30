@@ -102,8 +102,9 @@ class TestAddDeviceCredentialSanitization:
 
 
 class TestAddDeviceArguments:
-    """add_device checks the serial number and the flags as add_model_device
-    does (#150). The add is mocked to succeed, so only the check can refuse."""
+    """add_device checks the flags as add_model_device does, and refuses only
+    a serial number that cannot be one (#150). The add is mocked to succeed,
+    so only the check can refuse."""
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -111,6 +112,10 @@ class TestAddDeviceArguments:
         [
             {"serial_number": "x y"},
             {"serial_number": "FGVM02/../x"},
+            {"serial_number": "   "},
+            {"serial_number": "FGVM02\x000000001"},
+            {"serial_number": "FGVM_020000001"},
+            {"serial_number": "F" * 65},
             {"flags": ["made_up_flag"]},
             {"flags": ["create_task", "force"]},
         ],
@@ -151,8 +156,9 @@ class TestAddDeviceArguments:
         )
 
     @pytest.mark.asyncio
-    async def test_a_serial_is_sent_stripped_and_upper_case(self) -> None:
-        """As add_model_device sends it: what was checked is what is sent."""
+    async def test_a_serial_is_sent_stripped_with_its_case_kept(self) -> None:
+        """What was checked is what is sent: stripped, its case as given, as
+        main sent the case."""
         client = MagicMock()
         client.add_device = AsyncMock(return_value={"device": {}, "taskid": 1})
         with patch.object(dvm_tools, "get_fmg_client", return_value=client):
@@ -161,7 +167,38 @@ class TestAddDeviceArguments:
             )
 
         assert result["status"] == "success", result
-        assert client.add_device.call_args.kwargs["device"]["sn"] == "FGVM020000123456"
+        assert client.add_device.call_args.kwargs["device"]["sn"] == "fgvm020000123456"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("serial", "platform"),
+        [
+            ("FAZ-VMTM23000001", "FortiAnalyzer-VM64"),
+            ("FMG-VM0000000001", "FortiManager-VM64"),
+            ("FFW3K9E000000001", "FortiFirewall-3980E"),
+            ("FL1K5F0000000001", "FortiAnalyzer-1000F"),
+        ],
+    )
+    async def test_a_serial_outside_the_fortigate_prefixes_is_sent(
+        self, serial: str, platform: str
+    ) -> None:
+        """Made-up serials in the forms of other product families, which main
+        sent. No prefix list was ever measured, so none is applied."""
+        client = MagicMock()
+        client.add_device = AsyncMock(return_value={"device": {}, "taskid": 1})
+        with patch.object(dvm_tools, "get_fmg_client", return_value=client):
+            result = await dvm_tools.add_device(
+                adom="root",
+                name="dev9",
+                ip="192.0.2.10",
+                serial_number=serial,
+                platform=platform,
+            )
+
+        assert result["status"] == "success", result
+        device = client.add_device.call_args.kwargs["device"]
+        assert device["sn"] == serial
+        assert device["platform_str"] == platform
 
 
 class TestSearchDevicesConnectionStatus:
