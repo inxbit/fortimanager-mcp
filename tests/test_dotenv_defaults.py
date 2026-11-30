@@ -86,3 +86,29 @@ def test_dotenv_is_read_once_at_start(dotenv: None, tmp_path: Path) -> None:
     assert get_default_adom() == "customer-a"
     get_settings.cache_clear()
     assert get_default_adom() == "customer-c"
+
+
+@pytest.mark.parametrize("line", ["DEFAULT_ADOM=\n", "DEFAULT_ADOM='  '\n"], ids=["empty", "blank"])
+async def test_an_empty_or_blank_dotenv_value_is_unset(
+    line: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """As before .env was read: such a line leaves the default, root, rather
+    than an ADOM name every call without ``adom`` is refused with."""
+    env_file = tmp_path / ".env"
+    env_file.write_text(line)
+
+    class _SettingsWithThisEnvFile(config.Settings):
+        model_config = SettingsConfigDict(env_file=str(env_file))
+
+    monkeypatch.setattr(config, "Settings", _SettingsWithThisEnvFile)
+    monkeypatch.delenv("DEFAULT_ADOM", raising=False)
+    get_settings.cache_clear()
+    client = MagicMock()
+    client.list_devices = AsyncMock(return_value=[])
+    try:
+        with patch.object(system_tools, "get_fmg_client", return_value=client):
+            result = await system_tools.list_devices()
+    finally:
+        get_settings.cache_clear()
+    assert result["status"] == "success", result
+    assert client.list_devices.await_args.args[0] == "root"

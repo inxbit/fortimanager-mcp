@@ -435,11 +435,13 @@ def env_setting(name: str) -> str | None:
 
     The process environment wins, the order Settings applies. It is read on
     each call, so a value set after the settings were loaded is seen too.
+    An empty or blank value from .env counts as unset: before .env was read
+    for these settings, such a line left the default.
     """
     if name in os.environ:
         return os.environ[name]
     value = getattr(get_settings(), name)
-    return value if isinstance(value, str) else None
+    return value if isinstance(value, str) and value.strip() else None
 
 
 def get_default_adom() -> str:
