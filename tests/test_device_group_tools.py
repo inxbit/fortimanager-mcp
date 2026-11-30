@@ -157,6 +157,45 @@ class TestSingleDeviceMembership:
         assert sent_data == [{"name": "FGT-Branch1", "vdom": "root"}]
 
     @pytest.mark.asyncio
+    async def test_add_does_not_claim_the_membership_changed(
+        self, mock_client_ok: FortiManagerClient, mock_fmg_instance: MagicMock
+    ) -> None:
+        """Code 0 says nothing per member, as on the bulk tools (#78)."""
+        with _patched(mock_client_ok):
+            result = await device_group_tools.add_device_to_group(
+                adom="root", group="branches", device="fw1"
+            )
+        assert result == {
+            "status": "success",
+            "message": (
+                "Request to add device fw1 to group branches accepted. FortiManager "
+                "does not report per-member results, so this does not confirm the "
+                "membership changed."
+            ),
+        }
+        mock_fmg_instance.get.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_remove_does_not_claim_the_membership_changed(
+        self, mock_client_ok: FortiManagerClient, mock_fmg_instance: MagicMock
+    ) -> None:
+        """Measured in #78: removing a non-member answers code 0."""
+        with _patched(mock_client_ok):
+            result = await device_group_tools.remove_device_from_group(
+                adom="root", group="branches", device="never-a-member"
+            )
+        assert result == {
+            "status": "success",
+            "message": (
+                "Request to remove device never-a-member from group branches accepted. "
+                "FortiManager does not report per-member results, and a removal of a "
+                "non-member succeeds silently, so this does not confirm the membership "
+                "changed."
+            ),
+        }
+        mock_fmg_instance.get.assert_not_called()
+
+    @pytest.mark.asyncio
     async def test_add_invalid_device_name_rejected(
         self, mock_client_ok: FortiManagerClient
     ) -> None:

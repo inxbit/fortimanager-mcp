@@ -242,7 +242,11 @@ async def add_device_to_group(
     Returns:
         dict: Add result with keys:
             - status: "success" or "error"
-            - message: Status or error message
+            - message: Status or error message. On success it says the
+              request was accepted, not that the device is a member:
+              FortiManager reports no per-member result, so a device that
+              does not exist or is already a member is indistinguishable
+              from one that was added.
 
     Example:
         >>> result = await add_device_to_group("root", "Branch-Firewalls", "FGT-Branch1")
@@ -260,9 +264,14 @@ async def add_device_to_group(
             members=[{"name": device, "vdom": vdom}],
         )
 
+        # As on add_devices_to_group_bulk: code 0 says nothing per member.
         return {
             "status": "success",
-            "message": f"Device {device} added to group {group}",
+            "message": (
+                f"Request to add device {device} to group {group} accepted. FortiManager "
+                "does not report per-member results, so this does not confirm the "
+                "membership changed."
+            ),
         }
     except Exception as e:
         logger.error(f"Failed to add device {device} to group {group}: {e}")
@@ -288,7 +297,10 @@ async def remove_device_from_group(
     Returns:
         dict: Remove result with keys:
             - status: "success" or "error"
-            - message: Status or error message
+            - message: Status or error message. On success it says the
+              request was accepted, not that the device left the group:
+              FortiManager's DELETE on a non-member is a lenient no-op
+              that still reports success.
 
     Example:
         >>> result = await remove_device_from_group("root", "Branch-Firewalls", "FGT-Branch1")
@@ -306,9 +318,15 @@ async def remove_device_from_group(
             members=[{"name": device, "vdom": vdom}],
         )
 
+        # As on remove_devices_from_group_bulk: a non-member answers code 0.
         return {
             "status": "success",
-            "message": f"Device {device} removed from group {group}",
+            "message": (
+                f"Request to remove device {device} from group {group} accepted. "
+                "FortiManager does not report per-member results, and a removal of a "
+                "non-member succeeds silently, so this does not confirm the membership "
+                "changed."
+            ),
         }
     except Exception as e:
         logger.error(f"Failed to remove device {device} from group {group}: {e}")
