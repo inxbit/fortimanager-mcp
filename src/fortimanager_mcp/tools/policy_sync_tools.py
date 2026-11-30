@@ -44,6 +44,7 @@ from fortimanager_mcp.utils.responses import error_response
 from fortimanager_mcp.utils.validation import (
     Id,
     ValidationError,
+    obj_base,
     validate_adom,
     validate_device_name,
     validate_object_name,
@@ -339,7 +340,7 @@ async def _interface_map(
         return {}
     interfaces = _rows(
         await client.get(
-            f"/pm/config/adom/{adom}/obj/dynamic/interface",
+            f"/pm/config/{obj_base(adom)}/obj/dynamic/interface",
             loadsub=1,
             filter=["name", "in", *names],
         )
@@ -377,7 +378,7 @@ async def _interface_map(
     if variables:
         for var in _rows(
             await client.get(
-                f"/pm/config/adom/{adom}/obj/fmg/variable",
+                f"/pm/config/{obj_base(adom)}/obj/fmg/variable",
                 loadsub=1,
                 filter=["name", "in", *variables],
             )

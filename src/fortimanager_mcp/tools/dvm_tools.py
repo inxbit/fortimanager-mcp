@@ -31,6 +31,7 @@ from fortimanager_mcp.utils.validation import (
     ValidationError,
     and_filters,
     coerce_device_name_list,
+    obj_base,
     substring_filter,
     validate_adom,
     validate_device_dict_list,
@@ -370,7 +371,9 @@ async def _fetch_saved_blueprint(
     """(True, record), (False, None) if not found (-3), (None, None) if the
     lookup failed for another reason."""
     try:
-        return True, await client.get(f"/pm/config/adom/{adom}/obj/fmg/device/blueprint/{name}")
+        return True, await client.get(
+            f"/pm/config/{obj_base(adom)}/obj/fmg/device/blueprint/{name}"
+        )
     except ResourceNotFoundError:
         return False, None
     except Exception:
@@ -399,7 +402,7 @@ async def _check_blueprint_references(
 
     Returns (missing, unverified) as "kind 'name'" labels.
     """
-    obj = f"/pm/config/adom/{adom}/obj"
+    obj = f"/pm/config/{obj_base(adom)}/obj"
     lookups: list[tuple[str, str, list[str]]] = []
 
     def add(kind: str, name: str, urls: list[str]) -> None:

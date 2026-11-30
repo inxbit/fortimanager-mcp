@@ -198,7 +198,7 @@ class TestBulkDeviceNameValidation:
 
 
 async def _add_with(
-    get: AsyncMock | None = None, **kwargs: Any
+    get: AsyncMock | None = None, adom: str = "demo", **kwargs: Any
 ) -> tuple[dict[str, Any], MagicMock]:
     client = _absent(MagicMock())
     client.add_device = AsyncMock(return_value={"device": {}})
@@ -206,7 +206,7 @@ async def _add_with(
     client.get_metadata_variables = AsyncMock(return_value=[])
     with patch.object(dvm_tools, "get_fmg_client", return_value=client):
         result = await dvm_tools.add_model_device(
-            adom="demo",
+            adom=adom,
             name="branch1",
             serial_number="FGVM020000123456",
             platform="FortiGate-VM64-KVM",
@@ -705,6 +705,42 @@ class TestInlineBlueprint:
         assert result["status"] == "error"
         assert result["missing"] == ["device blueprint 'no_such_blueprint'"]
         client.add_device.assert_not_called()
+
+    # The object lookups take the object path every other object request
+    # takes: obj_base() gives the Global ADOM its own branch (#150 item 2).
+    # The device, group, package and template paths of the same call keep
+    # adom/{adom} and are not pinned here.
+    _OBJ_BASES = [
+        ("global", "/pm/config/global/obj"),
+        ("Global", "/pm/config/global/obj"),
+        ("demo", "/pm/config/adom/demo/obj"),
+    ]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("adom", "base"), _OBJ_BASES)
+    async def test_inline_object_lookups_use_the_object_base(self, adom: str, base: str) -> None:
+        get = AsyncMock(return_value={})
+        await _add_with(
+            get=get,
+            adom=adom,
+            device_blueprint={
+                "auth-template": "fat1",
+                "prerun-cliprof": "boot1",
+                "cliprofs": ["cli1"],
+            },
+        )
+        assert [c.args[0] for c in get.call_args_list] == [
+            f"{base}/fmg/fabric/authorization/template/fat1",
+            f"{base}/cli/template/boot1",
+            f"{base}/cli/template/cli1",
+        ]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("adom", "base"), _OBJ_BASES)
+    async def test_saved_blueprint_lookup_uses_the_object_base(self, adom: str, base: str) -> None:
+        get = AsyncMock(return_value={"name": "bp1", "firmware-template": []})
+        await _add_with(get=get, adom=adom, device_blueprint="bp1")
+        assert [c.args[0] for c in get.call_args_list] == [f"{base}/fmg/device/blueprint/bp1"]
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

@@ -431,6 +431,26 @@ class TestInterfaceMapping:
         assert result["in_sync"] is True
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("adom", "base"),
+        [
+            ("global", "/pm/config/global/obj"),
+            ("Global", "/pm/config/global/obj"),
+            ("demo", "/pm/config/adom/demo/obj"),
+        ],
+    )
+    async def test_object_reads_use_the_object_base(self, adom: str, base: str) -> None:
+        """The interface and variable reads take the object path every other
+        object request takes: obj_base() gives the Global ADOM its own branch
+        (#150 item 2). The package, device and group paths of the same call
+        keep adom/{adom} and are not pinned."""
+        client = _client(interfaces=self.PORT3, variables=self.VL_LAN)
+        with patch.object(pst, "get_fmg_client", return_value=client):
+            await pst.check_device_policy_sync(adom, "branch1")
+        object_reads = [c.args[0] for c in client.get.call_args_list if "/obj/" in c.args[0]]
+        assert object_reads == [f"{base}/dynamic/interface", f"{base}/fmg/variable"]
+
+    @pytest.mark.asyncio
     async def test_per_device_mapping_wins_over_the_default(self) -> None:
         interfaces = [
             {
