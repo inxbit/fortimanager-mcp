@@ -101,6 +101,69 @@ class TestAddDeviceCredentialSanitization:
         assert result["task_id"] == 42
 
 
+class TestAddDeviceArguments:
+    """add_device checks the serial number and the flags as add_model_device
+    does (#150). The add is mocked to succeed, so only the check can refuse."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"serial_number": "x y"},
+            {"serial_number": "FGVM02/../x"},
+            {"flags": ["made_up_flag"]},
+            {"flags": ["create_task", "force"]},
+        ],
+    )
+    async def test_a_bad_argument_is_refused(self, kwargs: dict[str, Any]) -> None:
+        client = MagicMock()
+        client.add_device = AsyncMock(return_value={"device": {}, "taskid": 1})
+        with patch.object(dvm_tools, "get_fmg_client", return_value=client):
+            result = await dvm_tools.add_device(adom="root", name="FGT-Lab", **kwargs)
+
+        assert result["status"] == "error"
+        assert result["error_code"] == "validation_error"
+        client.add_device.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_a_valid_serial_and_flag_are_sent_as_given(self) -> None:
+        client = MagicMock()
+        client.add_device = AsyncMock(return_value={"device": {}, "taskid": 1})
+        with patch.object(dvm_tools, "get_fmg_client", return_value=client):
+            result = await dvm_tools.add_device(
+                adom="root",
+                name="FGT-Lab",
+                serial_number="FGVM020000123456",
+                flags=["create_task"],
+            )
+
+        assert result["status"] == "success", result
+        client.add_device.assert_awaited_once_with(
+            adom="root",
+            device={
+                "name": "FGT-Lab",
+                "mgmt_mode": "fmg",
+                "sn": "FGVM020000123456",
+                "device action": "add_model",
+                "platform_str": "FortiGate-VM64",
+            },
+            flags=["create_task"],
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_serial_is_sent_stripped_and_upper_case(self) -> None:
+        """As add_model_device sends it: what was checked is what is sent."""
+        client = MagicMock()
+        client.add_device = AsyncMock(return_value={"device": {}, "taskid": 1})
+        with patch.object(dvm_tools, "get_fmg_client", return_value=client):
+            result = await dvm_tools.add_device(
+                adom="root", name="FGT-Lab", serial_number=" fgvm020000123456 "
+            )
+
+        assert result["status"] == "success", result
+        assert client.add_device.call_args.kwargs["device"]["sn"] == "FGVM020000123456"
+
+
 class TestSearchDevicesConnectionStatus:
     @pytest.mark.asyncio
     async def test_invalid_status_returns_error(self) -> None:

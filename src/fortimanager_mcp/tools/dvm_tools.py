@@ -713,7 +713,8 @@ async def add_device(
         adom: ADOM name where device will be added
         name: Device display name
         ip: Device IP address (for real device connection)
-        serial_number: Device serial number (for model device or validation)
+        serial_number: Device serial number (for model device or validation);
+            checked against the FortiGate/Fortinet serial format
         admin_user: Admin username for device connection
         admin_pass: Admin password for device connection
         description: Device description
@@ -748,6 +749,14 @@ async def add_device(
     try:
         adom = validate_adom(adom)
         name = validate_device_name(name)
+        # The checks add_model_device applies to the same two arguments.
+        if serial_number:
+            serial_number = validate_device_serial(serial_number)
+        bad_flags = set(flags or []) - _ADD_DEVICE_FLAGS
+        if bad_flags:
+            raise ValidationError(
+                f"Unsupported flags {sorted(bad_flags)}; use {sorted(_ADD_DEVICE_FLAGS)}"
+            )
         client = _get_client()
 
         # Build device configuration
