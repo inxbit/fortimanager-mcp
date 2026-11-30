@@ -15,7 +15,7 @@ from typing import Annotated, Any, cast
 
 from pydantic import BeforeValidator
 
-from fortimanager_mcp.utils.config import get_settings
+from fortimanager_mcp.utils.config import env_setting, get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -1449,7 +1449,8 @@ def validate_security_profiles(
 def get_allowed_output_dirs() -> list[Path]:
     """Get list of allowed output directories.
 
-    Returns directories from FMG_ALLOWED_OUTPUT_DIRS env var.
+    Returns directories from FMG_ALLOWED_OUTPUT_DIRS, read from the
+    environment or .env (see ``env_setting``).
     No default directories are permitted — file output must be
     explicitly configured via the environment variable.
 
@@ -1466,7 +1467,7 @@ def get_allowed_output_dirs() -> list[Path]:
     Raises:
         ValidationError: If no output directories are configured
     """
-    env_dirs = os.environ.get("FMG_ALLOWED_OUTPUT_DIRS", "")
+    env_dirs = env_setting("FMG_ALLOWED_OUTPUT_DIRS") or ""
 
     if env_dirs:
         # Parse comma-separated list from environment

@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 import stat
 from functools import lru_cache
 from pathlib import Path
@@ -427,22 +428,34 @@ def get_settings() -> Settings:
         raise
 
 
-def get_default_adom() -> str:
-    """Get the default ADOM from environment or fallback to 'root'.
+def env_setting(name: str) -> str | None:
+    """The value of setting ``name`` from the process environment, else as
+    Settings loaded it (from .env, read once at start, or its default); None
+    if it is unset.
 
-    This function is safe to call even before full settings are available,
-    as it only reads the DEFAULT_ADOM environment variable.
+    The process environment wins, the order Settings applies. It is read on
+    each call, so a value set after the settings were loaded is seen too.
+    """
+    if name in os.environ:
+        return os.environ[name]
+    value = getattr(get_settings(), name)
+    return value if isinstance(value, str) else None
+
+
+def get_default_adom() -> str:
+    """Get the default ADOM from the environment or .env, or fallback to 'root'.
+
+    Reads DEFAULT_ADOM (see ``env_setting``).
 
     Returns:
         The default ADOM name
     """
-    import os
-
-    return os.environ.get("DEFAULT_ADOM", "root")
+    value = env_setting("DEFAULT_ADOM")
+    return "root" if value is None else value
 
 
 def get_default_device() -> str:
-    """Get the default managed device from the environment, or "" if unset.
+    """Get the default managed device from the environment or .env, or "" if unset.
 
     Device-scoped tools may fall back to this when the caller omits `device`.
     There is no universal device name, so the fallback is empty unless
@@ -451,6 +464,4 @@ def get_default_device() -> str:
     Returns:
         The default device name, or an empty string if none is configured.
     """
-    import os
-
-    return os.environ.get("DEFAULT_DEVICE", "").strip()
+    return (env_setting("DEFAULT_DEVICE") or "").strip()
