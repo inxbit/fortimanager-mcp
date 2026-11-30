@@ -1321,3 +1321,67 @@ class TestDeviceAnswerThatIsNotADict:
         assert result["status"] == "success", result
         assert result["requested_count"] == 1
         assert result["task_id"] is None
+
+
+_NO_TASK = (
+    "FortiManager's answer names no task, so the result per device cannot be followed from it."
+)
+
+
+async def _bulk(tool: str, answer: Any) -> dict[str, Any]:
+    client = MagicMock()
+    client.add_device_list = AsyncMock(return_value=answer)
+    client.delete_device_list = AsyncMock(return_value=answer)
+    with patch.object(dvm_tools, "get_fmg_client", return_value=client):
+        if tool == "add":
+            return await dvm_tools.add_devices_bulk(
+                adom="root", devices=[{"name": "branch1", "ip": "192.0.2.10"}]
+            )
+        return await dvm_tools.delete_devices_bulk(adom="root", devices=["branch1"])
+
+
+class TestDeviceAnswerTaskId:
+    """The bulk tools point the caller at a task. Without a task id in the
+    answer there is none to poll, and "as task None" said there was. A list
+    holding one answer is read for its task id."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("answer", [None, [], {}, [{}]])
+    async def test_bulk_add_without_a_task_says_so(self, answer: Any) -> None:
+        result = await _bulk("add", answer)
+        assert result["status"] == "success", result
+        assert result["task_id"] is None
+        assert result["message"] == "Submitted 1 device(s) for add. " + _NO_TASK
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("answer", [None, [], {}, [{}]])
+    async def test_bulk_delete_without_a_task_says_so(self, answer: Any) -> None:
+        result = await _bulk("delete", answer)
+        assert result["status"] == "success", result
+        assert result["task_id"] is None
+        assert result["message"] == "Submitted 1 device(s) for deletion. " + _NO_TASK
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("answer", [{"taskid": 42}, [{"taskid": 42}]])
+    async def test_bulk_tools_read_the_task_id(self, answer: Any) -> None:
+        added = await _bulk("add", answer)
+        deleted = await _bulk("delete", answer)
+        assert added["task_id"] == 42
+        assert added["message"] == (
+            "Submitted 1 device(s) for add as task 42. Poll the task for per-device results."
+        )
+        assert deleted["task_id"] == 42
+        assert deleted["message"] == (
+            "Submitted 1 device(s) for deletion as task 42. Poll the task for per-device results."
+        )
+
+    @pytest.mark.asyncio
+    async def test_single_tools_read_the_task_id_from_a_list(self) -> None:
+        client = MagicMock()
+        client.add_device = AsyncMock(return_value=[{"taskid": 42}])
+        client.delete_device = AsyncMock(return_value=[{"taskid": 42}])
+        with patch.object(dvm_tools, "get_fmg_client", return_value=client):
+            added = await dvm_tools.add_device(adom="root", name="branch1", ip="192.0.2.10")
+            deleted = await dvm_tools.delete_device(adom="root", device="branch1")
+        assert added["task_id"] == 42
+        assert deleted["task_id"] == 42

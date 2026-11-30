@@ -691,6 +691,20 @@ async def search_devices(
 # =============================================================================
 
 
+def _command_task_id(result: Any) -> Any:
+    """The task id in the answer to a device add or delete: from a dict, or
+    from a list that holds one; None when the answer names none."""
+    if isinstance(result, list) and len(result) == 1:
+        result = result[0]
+    return result.get("taskid") if isinstance(result, dict) else None
+
+
+#: Bulk add and delete message tail when the answer names no task.
+_NO_TASK_NOTE = (
+    "FortiManager's answer names no task, so the result per device cannot be followed from it."
+)
+
+
 @mcp.tool()
 async def add_device(
     adom: str,
@@ -795,7 +809,7 @@ async def add_device(
         return {
             "status": "success",
             "device": device_safe,
-            "task_id": result.get("taskid") if isinstance(result, dict) else None,
+            "task_id": _command_task_id(result),
             "message": f"Device {name} added successfully",
         }
     except Exception as e:
@@ -1634,7 +1648,7 @@ async def delete_device(
 
         return {
             "status": "success",
-            "task_id": result.get("taskid") if isinstance(result, dict) else None,
+            "task_id": _command_task_id(result),
             "message": f"Device {device} deleted successfully",
         }
     except Exception as e:
@@ -1672,7 +1686,9 @@ async def add_devices_bulk(
             - requested_count: Number of devices in the request. NOT a
               count of devices actually added: the add runs as a task,
               so per-device results only exist once it completes.
-            - task_id: Task ID if run as background task
+            - task_id: Task ID, or None when FortiManager's answer names
+              none; the message then says the result per device cannot
+              be followed from the answer
             - message: Error message if failed
 
     Example:
@@ -1715,14 +1731,16 @@ async def add_devices_bulk(
         # Reporting it as "added" claimed an outcome the appliance had
         # not reached (#78 on the group tools, same class). task_id is
         # the channel that carries the real answer.
-        task_id = result.get("taskid") if isinstance(result, dict) else None
+        task_id = _command_task_id(result)
         return {
             "status": "success",
             "requested_count": len(devices_safe),
             "devices": devices_safe,
             "task_id": task_id,
             "message": (
-                f"Submitted {len(devices_safe)} device(s) for add as task {task_id}. "
+                f"Submitted {len(devices_safe)} device(s) for add. {_NO_TASK_NOTE}"
+                if task_id is None
+                else f"Submitted {len(devices_safe)} device(s) for add as task {task_id}. "
                 "Poll the task for per-device results."
             ),
         }
@@ -1755,7 +1773,9 @@ async def delete_devices_bulk(
             - requested_count: Number of devices in the request. NOT a
               count of devices actually deleted: the delete runs as a
               task, so per-device results only exist once it completes.
-            - task_id: Task ID if run as background task
+            - task_id: Task ID, or None when FortiManager's answer names
+              none; the message then says the result per device cannot
+              be followed from the answer
             - message: Error message if failed
 
     Example:
@@ -1781,13 +1801,15 @@ async def delete_devices_bulk(
         # Same as add_devices_bulk above: this is a task submission, not
         # a completed delete, so the only honest number is how many were
         # asked for.
-        task_id = result.get("taskid") if isinstance(result, dict) else None
+        task_id = _command_task_id(result)
         return {
             "status": "success",
             "requested_count": len(devices),
             "task_id": task_id,
             "message": (
-                f"Submitted {len(devices)} device(s) for deletion as task {task_id}. "
+                f"Submitted {len(devices)} device(s) for deletion. {_NO_TASK_NOTE}"
+                if task_id is None
+                else f"Submitted {len(devices)} device(s) for deletion as task {task_id}. "
                 "Poll the task for per-device results."
             ),
         }
