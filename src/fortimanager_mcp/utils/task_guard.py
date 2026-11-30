@@ -12,7 +12,7 @@ adapted to the FMG task lifecycle (bundle C of
 
 - A FAZ logsearch holds its concurrency slot only for the guarded call's own
   lifetime. An FMG task keeps running server-side *after* the spawning tool
-  returns, so a slot here is held until ``wait_for_task`` observes a terminal
+  returns, so a slot here is held until ``wait_for_task`` or ``get_task`` observes a terminal
   state (``mark_task_done``) or the slot's TTL expires — the TTL covers
   callers that never poll, so they cannot permanently exhaust the budget.
 - A plain ``asyncio.Semaphore`` cannot express "release on observed completion
@@ -100,7 +100,8 @@ async def spawn_guarded(
     Reserves a slot *before* awaiting ``submit`` (so concurrent spawns cannot
     overshoot the limit), binds the returned task id to the slot on success,
     and releases the slot if the submit fails or spawns no task. The slot is
-    later released by ``mark_task_done`` (via ``wait_for_task``) or by TTL.
+    later released by ``mark_task_done`` (via ``wait_for_task`` or
+    ``get_task``) or by TTL.
 
     Raises:
         TaskSlotsExhausted: when ``TASK_CONCURRENCY_LIMIT`` slots are held.
@@ -137,7 +138,8 @@ async def spawn_guarded(
 def mark_task_done(task_id: int) -> None:
     """Release the slot bound to ``task_id`` (no-op when none is held).
 
-    Called by ``wait_for_task`` when it observes a terminal task state. Safe
+    Called by ``wait_for_task`` and ``get_task`` when they observe a terminal
+    task state. Safe
     to call for tasks that were not spawned through ``spawn_guarded`` (e.g. a
     task id from a previous server process).
     """

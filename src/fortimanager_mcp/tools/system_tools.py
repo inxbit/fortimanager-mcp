@@ -437,6 +437,10 @@ async def get_task(
         task_id = validate_task_id(task_id)
         client = _get_client()
         task = await client.get_task(task_id)
+        # An end state read here frees the task's spawn slot, as in
+        # wait_for_task (a no-op for a task not spawned through this server).
+        if isinstance(task, dict) and task_state(task) in TERMINAL_TASK_STATES:
+            mark_task_done(task_id)
 
         result: dict[str, Any] = {
             "status": "success",
