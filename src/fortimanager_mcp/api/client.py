@@ -535,7 +535,7 @@ class FortiManagerClient:
         FMG 7.0-7.4: /dvmdb/adom/{adom}/script
         """
         if self._uses_new_script_endpoint():
-            return f"/pm/config/adom/{adom}/obj/fmg/script"
+            return f"/pm/config/{obj_base(adom)}/obj/fmg/script"
         return f"/dvmdb/adom/{adom}/script"
 
     def _uses_new_script_endpoint(self) -> bool:
@@ -3050,7 +3050,7 @@ class FortiManagerClient:
         if fields:
             params["fields"] = fields
 
-        result = await self.get(f"/pm/config/adom/{adom}/obj/cli/template-group", **params)
+        result = await self.get(f"/pm/config/{obj_base(adom)}/obj/cli/template-group", **params)
         return result if isinstance(result, list) else [result] if result else []
 
     async def list_cli_templates(self, adom: str) -> list[dict[str, Any]]:
@@ -3059,7 +3059,7 @@ class FortiManagerClient:
         FNDN: GET /pm/config/adom/{adom}/obj/cli/template
         """
         result = await self.get(
-            f"/pm/config/adom/{adom}/obj/cli/template",
+            f"/pm/config/{obj_base(adom)}/obj/cli/template",
             fields=["name", "type", "description", "variables"],
         )
         return result if isinstance(result, list) else [result] if result else []
@@ -3069,7 +3069,7 @@ class FortiManagerClient:
 
         FNDN: GET /pm/config/adom/{adom}/obj/cli/template/{name}
         """
-        return await self.get(f"/pm/config/adom/{adom}/obj/cli/template/{name}")
+        return await self.get(f"/pm/config/{obj_base(adom)}/obj/cli/template/{name}")
 
     async def get_cli_template_group(
         self,
@@ -3080,7 +3080,7 @@ class FortiManagerClient:
 
         FNDN: GET /pm/config/adom/{adom}/obj/cli/template-group/{name}
         """
-        return await self.get(f"/pm/config/adom/{adom}/obj/cli/template-group/{name}")
+        return await self.get(f"/pm/config/{obj_base(adom)}/obj/cli/template-group/{name}")
 
     async def create_cli_template_group(
         self,
@@ -3092,7 +3092,7 @@ class FortiManagerClient:
         FNDN: ADD /pm/config/adom/{adom}/obj/cli/template-group
         """
         return await self.add(
-            f"/pm/config/adom/{adom}/obj/cli/template-group",
+            f"/pm/config/{obj_base(adom)}/obj/cli/template-group",
             data=group,
         )
 
@@ -3105,7 +3105,7 @@ class FortiManagerClient:
 
         FNDN: DELETE /pm/config/adom/{adom}/obj/cli/template-group/{name}
         """
-        return await self.delete(f"/pm/config/adom/{adom}/obj/cli/template-group/{name}")
+        return await self.delete(f"/pm/config/{obj_base(adom)}/obj/cli/template-group/{name}")
 
     async def list_template_groups(
         self,
@@ -3353,7 +3353,7 @@ class FortiManagerClient:
         FNDN: UPDATE /pm/config/adom/{adom}/obj/fmg/variable/{name}/dynamic_mapping/{device}/{vdom}
         """
         return await self.update(
-            f"/pm/config/adom/{adom}/obj/fmg/variable/{name}/dynamic_mapping/{device}/{vdom}",
+            f"/pm/config/{obj_base(adom)}/obj/fmg/variable/{name}/dynamic_mapping/{device}/{vdom}",
             value=value,
         )
 
@@ -3365,7 +3365,7 @@ class FortiManagerClient:
         FNDN: ADD /pm/config/adom/{adom}/obj/fmg/variable/{name}/dynamic_mapping
         """
         return await self.add(
-            f"/pm/config/adom/{adom}/obj/fmg/variable/{name}/dynamic_mapping",
+            f"/pm/config/{obj_base(adom)}/obj/fmg/variable/{name}/dynamic_mapping",
             **{"_scope": [{"name": device, "vdom": vdom}], "value": value},
         )
 
@@ -3378,7 +3378,7 @@ class FortiManagerClient:
 
         FNDN: GET /pm/config/adom/{adom}/obj/fmg/variable
         """
-        return await self.get(f"/pm/config/adom/{adom}/obj/fmg/variable")
+        return await self.get(f"/pm/config/{obj_base(adom)}/obj/fmg/variable")
 
     async def get_device_bgp(
         self,

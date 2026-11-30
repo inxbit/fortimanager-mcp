@@ -167,3 +167,92 @@ class TestFirewallObjectsAndProfiles:
             await getattr(module, tool)(adom=adom, **kwargs)
 
         assert _sent(mock_fmg_instance) == [(verb, base + tail)]
+
+
+class TestOtherObjectTables:
+    """CLI templates and template groups, metadata variables, and scripts
+    on FortiManager 7.6 and later, where they live in the object database."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("adom", "base"), ADOMS)
+    @pytest.mark.parametrize(
+        ("method", "args", "verb", "tail"),
+        [
+            ("list_cli_template_groups", (), "get", "cli/template-group"),
+            ("list_cli_templates", (), "get", "cli/template"),
+            ("get_cli_template", ("t1",), "get", "cli/template/t1"),
+            ("get_cli_template_group", ("tg1",), "get", "cli/template-group/tg1"),
+            ("create_cli_template_group", ({"name": "tg1"},), "add", "cli/template-group"),
+            ("delete_cli_template_group", ("tg1",), "delete", "cli/template-group/tg1"),
+            ("get_metadata_variables", (), "get", "fmg/variable"),
+            (
+                "add_metadata_mapping",
+                ("v1", "fw1", "root", "x"),
+                "add",
+                "fmg/variable/v1/dynamic_mapping",
+            ),
+            (
+                "update_metadata_mapping",
+                ("v1", "fw1", "root", "x"),
+                "update",
+                "fmg/variable/v1/dynamic_mapping/fw1/root",
+            ),
+        ],
+    )
+    async def test_client_method_reaches_the_object_base(
+        self,
+        mock_client: FortiManagerClient,
+        mock_fmg_instance: MagicMock,
+        method: str,
+        args: tuple[Any, ...],
+        verb: str,
+        tail: str,
+        adom: str,
+        base: str,
+    ) -> None:
+        _answer_everything(mock_fmg_instance)
+
+        await getattr(mock_client, method)(adom, *args)
+
+        assert _sent(mock_fmg_instance) == [(verb, base + tail)]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("adom", "base"), ADOMS)
+    @pytest.mark.parametrize(
+        ("method", "args", "verb", "tail"),
+        [
+            ("list_scripts", (), "get", "fmg/script"),
+            ("get_script", ("s1",), "get", "fmg/script/s1"),
+            (
+                "create_script",
+                ({"name": "s1", "content": "get system status"},),
+                "add",
+                "fmg/script",
+            ),
+            ("update_script", ("s1", {"desc": "d"}), "update", "fmg/script/s1"),
+            ("delete_script", ("s1",), "delete", "fmg/script/s1"),
+        ],
+    )
+    async def test_script_on_7_6_reaches_the_object_base(
+        self,
+        mock_client: FortiManagerClient,
+        mock_fmg_instance: MagicMock,
+        method: str,
+        args: tuple[Any, ...],
+        verb: str,
+        tail: str,
+        adom: str,
+        base: str,
+    ) -> None:
+        """The fake answers the version probe with 7.6, so the /pm/config
+        branch runs (the older one sends /dvmdb/adom/{adom}/script). That
+        older branch is not changed and not pinned here: its Global form was
+        never measured."""
+        _answer_everything(mock_fmg_instance)
+        mock_fmg_instance.get.side_effect = lambda url, **_: (
+            (0, {"Version": "v7.6.5-build3653"}) if url == "/sys/status" else (0, {})
+        )
+
+        await getattr(mock_client, method)(adom, *args)
+
+        assert _sent(mock_fmg_instance) == [(verb, base + tail)]
