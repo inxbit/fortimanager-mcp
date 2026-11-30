@@ -37,6 +37,7 @@ from fortimanager_mcp.utils.validation import (
     validate_adom,
     validate_install_on,
     validate_install_scope,
+    validate_limit,
     validate_move_position,
     validate_ngfw_mode,
     validate_object_name,
@@ -56,6 +57,20 @@ def _get_client() -> FortiManagerClient:
     if not client:
         raise RuntimeError("FortiManager client not initialized")
     return client
+
+
+def _page_range(limit: int | None, offset: int) -> list[int] | None:
+    """The ``range`` of a paged list read, or None for the whole list.
+
+    An offset without a limit was dropped and a limit below 1 read the whole
+    list, both answered as a page (#150). Both are refused, as the template
+    list tools refuse a limit below 1.
+    """
+    if limit is None:
+        if offset:
+            raise ValidationError("offset needs limit: pass limit with offset")
+        return None
+    return [offset, validate_limit(limit)]
 
 
 def _redact_task_lines(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -475,8 +490,8 @@ async def list_firewall_policies(
         adom: ADOM name
         package: Policy package name
         fields: Specific fields to return (optional)
-        limit: Maximum number of policies to return (optional)
-        offset: Starting position for pagination (default: 0)
+        limit: Maximum number of policies to return (optional, at least 1)
+        offset: Starting position for pagination (default: 0); needs limit
 
     Returns:
         dict: Policy list with keys:
@@ -501,15 +516,11 @@ async def list_firewall_policies(
     try:
         adom = validate_adom(adom)
         package = validate_package_name(package)
+        range_param = _page_range(limit, offset)
         client = _get_client()
 
         # Get total count first
         total = await client.get_firewall_policy_count(adom, package)
-
-        # Build range parameter for pagination
-        range_param = None
-        if limit:
-            range_param = [offset, limit]
 
         policies = await client.list_firewall_policies(
             adom=adom,
@@ -573,8 +584,8 @@ async def list_policy_block_policies(
             not exist answers "No permission for the resource" (FMG -11),
             not "not found" (measured on 8.0.2)
         fields: Specific fields to return (optional)
-        limit: Maximum number of policies to return (optional)
-        offset: Starting position for pagination (default: 0)
+        limit: Maximum number of policies to return (optional, at least 1)
+        offset: Starting position for pagination (default: 0); needs limit
 
     Returns:
         dict: status, count, policies, or message on failure
@@ -584,10 +595,9 @@ async def list_policy_block_policies(
         # A block is one object name, not a folder path: validate_package_name
         # accepts "/", which would step into a different API path.
         block = validate_object_name(block, "policy block")
+        page = _page_range(limit, offset)
         client = _get_client()
-        policies = await client.list_policy_block_policies(
-            adom, block, fields=fields, range=[offset, limit] if limit else None
-        )
+        policies = await client.list_policy_block_policies(adom, block, fields=fields, range=page)
         return {"status": "success", "count": len(policies), "policies": policies}
     except Exception as e:
         logger.error(f"Failed to read policy block {block} in {adom}: {e}")
@@ -1877,8 +1887,8 @@ async def list_local_in_policies(
         adom: ADOM name
         package: Policy package name
         fields: Specific fields to return (optional)
-        limit: Maximum number of policies to return (optional)
-        offset: Starting position for pagination (default: 0)
+        limit: Maximum number of policies to return (optional, at least 1)
+        offset: Starting position for pagination (default: 0); needs limit
 
     Returns:
         dict: Policy list with keys:
@@ -1894,6 +1904,7 @@ async def list_local_in_policies(
     try:
         adom = validate_adom(adom)
         package = validate_package_name(package)
+        page = _page_range(limit, offset)
         client = _get_client()
 
         base_url = _LOCAL_IN_POLICY_URL.format(adom=adom, pkg=package)
@@ -1905,8 +1916,8 @@ async def list_local_in_policies(
         params: dict[str, Any] = {}
         if fields:
             params["fields"] = fields
-        if limit:
-            params["range"] = [offset, limit]
+        if page:
+            params["range"] = page
 
         result = await client.get(base_url, **params)
         policies = result if isinstance(result, list) else [result] if result else []
@@ -2276,8 +2287,8 @@ async def list_local_in_policies6(
         adom: ADOM name
         package: Policy package name
         fields: Specific fields to return (optional)
-        limit: Maximum number of policies to return (optional)
-        offset: Starting position for pagination (default: 0)
+        limit: Maximum number of policies to return (optional, at least 1)
+        offset: Starting position for pagination (default: 0); needs limit
 
     Returns:
         dict: Policy list with keys:
@@ -2293,6 +2304,7 @@ async def list_local_in_policies6(
     try:
         adom = validate_adom(adom)
         package = validate_package_name(package)
+        page = _page_range(limit, offset)
         client = _get_client()
 
         base_url = _LOCAL_IN_POLICY6_URL.format(adom=adom, pkg=package)
@@ -2304,8 +2316,8 @@ async def list_local_in_policies6(
         params: dict[str, Any] = {}
         if fields:
             params["fields"] = fields
-        if limit:
-            params["range"] = [offset, limit]
+        if page:
+            params["range"] = page
 
         result = await client.get(base_url, **params)
         policies = result if isinstance(result, list) else [result] if result else []

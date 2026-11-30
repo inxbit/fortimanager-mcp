@@ -74,6 +74,113 @@ class TestPolicyListTools:
         assert result["policy"]["name"] == "Allow-Web"
 
 
+#: The paged policy list tools, with the arguments that name what they read.
+_PAGED_LISTS = [
+    pytest.param(
+        policy_tools.list_firewall_policies,
+        {"adom": "root", "package": "default"},
+        id="list_firewall_policies",
+    ),
+    pytest.param(
+        policy_tools.list_policy_block_policies,
+        {"adom": "root", "block": "shared"},
+        id="list_policy_block_policies",
+    ),
+    pytest.param(
+        policy_tools.list_local_in_policies,
+        {"adom": "root", "package": "default"},
+        id="list_local_in_policies",
+    ),
+    pytest.param(
+        policy_tools.list_local_in_policies6,
+        {"adom": "root", "package": "default"},
+        id="list_local_in_policies6",
+    ),
+]
+
+
+class TestPolicyListPaging:
+    """An offset without a limit, or a limit below 1, was dropped and the
+    whole list read from the first policy (#150). Both are refused now, as
+    the template list tools refuse a limit below 1."""
+
+    @staticmethod
+    def _answer(mock_fmg_instance: MagicMock) -> None:
+        def get(url: str, **kwargs: Any) -> tuple[int, Any]:
+            if "count" in (kwargs.get("option") or []):
+                return (0, 30)
+            return (0, [{"policyid": 11}])
+
+        mock_fmg_instance.get.side_effect = get
+
+    @staticmethod
+    def _sent_ranges(mock_fmg_instance: MagicMock) -> list[Any]:
+        return [
+            c.kwargs.get("range")
+            for c in mock_fmg_instance.get.call_args_list
+            if "count" not in (c.kwargs.get("option") or [])
+        ]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("tool", "names"), _PAGED_LISTS)
+    @pytest.mark.parametrize(
+        "paging",
+        [{"offset": 10}, {"offset": 10, "limit": 0}, {"limit": 0}, {"limit": -1}],
+    )
+    async def test_an_offset_without_limit_or_a_limit_below_one_is_refused(
+        self,
+        mock_client: MagicMock,
+        mock_fmg_instance: MagicMock,
+        tool: Any,
+        names: dict[str, str],
+        paging: dict[str, int],
+    ) -> None:
+        self._answer(mock_fmg_instance)
+        with patch("fortimanager_mcp.tools.policy_tools.get_fmg_client", return_value=mock_client):
+            result = await tool(**names, **paging)
+
+        assert result["status"] == "error"
+        assert result["error_code"] == "validation_error"
+        mock_fmg_instance.get.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("tool", "names"), _PAGED_LISTS)
+    async def test_an_offset_without_limit_says_to_pass_limit(
+        self,
+        mock_client: MagicMock,
+        mock_fmg_instance: MagicMock,
+        tool: Any,
+        names: dict[str, str],
+    ) -> None:
+        self._answer(mock_fmg_instance)
+        with patch("fortimanager_mcp.tools.policy_tools.get_fmg_client", return_value=mock_client):
+            result = await tool(**names, offset=10)
+
+        assert result["message"] == "offset needs limit: pass limit with offset"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("tool", "names"), _PAGED_LISTS)
+    @pytest.mark.parametrize(
+        ("paging", "sent"),
+        [({}, None), ({"limit": 5}, [0, 5]), ({"offset": 10, "limit": 5}, [10, 5])],
+    )
+    async def test_a_valid_page_is_sent_as_before(
+        self,
+        mock_client: MagicMock,
+        mock_fmg_instance: MagicMock,
+        tool: Any,
+        names: dict[str, str],
+        paging: dict[str, int],
+        sent: list[int] | None,
+    ) -> None:
+        self._answer(mock_fmg_instance)
+        with patch("fortimanager_mcp.tools.policy_tools.get_fmg_client", return_value=mock_client):
+            result = await tool(**names, **paging)
+
+        assert result["status"] == "success", result
+        assert self._sent_ranges(mock_fmg_instance) == [sent]
+
+
 class TestPolicyCrudTools:
     """Test policy CRUD operations."""
 
