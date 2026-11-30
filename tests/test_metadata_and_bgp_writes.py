@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from fortimanager_mcp.tools import dvm_tools, sdwan_tools, security_profile_tools
-from fortimanager_mcp.utils.errors import APIError
+from fortimanager_mcp.utils.errors import APIError, ConnectionError
 from fortimanager_mcp.utils.validation import MASK_VALUE
 
 BRANCH_ID = {
@@ -197,6 +197,47 @@ class TestUpdateBgpTemplate:
         )
         assert result["before"] == {"route-reflector-client": 0}
         assert result["after"] == {"route-reflector-client": 1}
+
+    @pytest.mark.asyncio
+    async def test_a_failed_read_back_says_the_change_was_accepted(self) -> None:
+        """The write went through; only the read after it failed. Without a
+        word about the write, the caller would send it again blindly."""
+        client = _sdwan_client()
+        client.get_bgp_template_neighbor_group = AsyncMock(
+            side_effect=[{"route-reflector-client": 0}, ConnectionError("read timed out")]
+        )
+        result = await _update(client, {"route-reflector-client": "enable"})
+
+        client.update_bgp_template_neighbor_group.assert_awaited_once()
+        assert result == {
+            "error": (
+                "read timed out. The change was sent and FortiManager accepted it; only "
+                "reading it back failed, so read the template before sending it again"
+            ),
+            "error_code": "connection_error",
+        }
+
+    @pytest.mark.asyncio
+    async def test_a_failed_write_is_reported_as_before(self) -> None:
+        client = _sdwan_client()
+        client.update_bgp_template_neighbor_group = AsyncMock(
+            side_effect=ConnectionError("connection dropped")
+        )
+        result = await _update(client, {"route-reflector-client": "enable"})
+
+        assert result == {"error": "connection dropped", "error_code": "connection_error"}
+        assert client.get_bgp_template_neighbor_group.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_a_failed_first_read_is_reported_as_before(self) -> None:
+        client = _sdwan_client()
+        client.get_bgp_template_neighbor_group = AsyncMock(
+            side_effect=ConnectionError("read timed out")
+        )
+        result = await _update(client, {"route-reflector-client": "enable"})
+
+        assert result == {"error": "read timed out", "error_code": "connection_error"}
+        client.update_bgp_template_neighbor_group.assert_not_awaited()
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

@@ -422,7 +422,9 @@ async def update_bgp_template(
 
     Returns:
         dict: adom, name, neighbor_group, before, after (values read back from
-        FortiManager, 1/0 for enable/disable), or error / error_code on failure
+        FortiManager, 1/0 for enable/disable), or error / error_code on failure.
+        When the change was accepted and only the read after it failed, error
+        says so and error_code is that of the read
     """
     client = get_fmg_client()
     if not client:
@@ -436,7 +438,18 @@ async def update_bgp_template(
         fields = sorted(data)
         before = await client.get_bgp_template_neighbor_group(adom, name, neighbor_group, fields)
         await client.update_bgp_template_neighbor_group(adom, name, neighbor_group, data)
-        after = await client.get_bgp_template_neighbor_group(adom, name, neighbor_group, fields)
+        try:
+            after = await client.get_bgp_template_neighbor_group(adom, name, neighbor_group, fields)
+        except Exception as e:
+            # The update raised nothing, so FortiManager answered it with
+            # code 0. Say so, or the caller takes the change for not made.
+            logger.error(f"BGP template read-back failed after the update: {e}")
+            msg, code = client_safe_error(e)
+            return {
+                "error": f"{msg.rstrip('.')}. The change was sent and FortiManager accepted "
+                "it; only reading it back failed, so read the template before sending it again",
+                "error_code": code,
+            }
         return {
             "adom": adom,
             "name": name,
