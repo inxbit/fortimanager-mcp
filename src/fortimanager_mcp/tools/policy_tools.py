@@ -13,7 +13,11 @@ from typing import Any
 from fortimanager_mcp.api.client import FortiManagerClient
 from fortimanager_mcp.server import get_fmg_client, mcp
 from fortimanager_mcp.utils.config import get_settings
-from fortimanager_mcp.utils.errors import ResourceNotFoundError, client_safe_error
+from fortimanager_mcp.utils.errors import (
+    AuthenticationError,
+    ResourceNotFoundError,
+    client_safe_error,
+)
 from fortimanager_mcp.utils.install_gate import task_state
 from fortimanager_mcp.utils.install_preview import (
     DEFAULT_PREVIEW_TIMEOUT,
@@ -1239,6 +1243,9 @@ async def delete_firewall_policies_bulk(
             - deleted_count: Number of policies deleted
             - deleted: Policy IDs that were deleted
             - failed: Per-item failures [{"policyid", "message", "error_code"}, ...]
+            - not_attempted: Only after a failed login: the IDs after the
+              one it failed on, which were not sent, since each would log
+              in again with the same credentials
             - message: Status or error message
 
     Example:
@@ -1271,7 +1278,8 @@ async def delete_firewall_policies_bulk(
     # matter how many IDs actually matched (bundle D of #11).
     deleted: list[int] = []
     failed: list[dict[str, Any]] = []
-    for policyid in policyids:
+    not_attempted: list[int] = []
+    for index, policyid in enumerate(policyids):
         try:
             await client.delete_firewall_policy(adom, package, policyid)
             deleted.append(policyid)
@@ -1279,6 +1287,12 @@ async def delete_firewall_policies_bulk(
             logger.error(f"Failed to delete policy {policyid}: {e}")
             msg, code = client_safe_error(e)
             failed.append({"policyid": policyid, "message": msg, "error_code": code})
+            # Each delete connects first: after a failed login every next
+            # one would log in again with the same credentials, past
+            # FortiManager's default admin-lockout-threshold of 3 (#107).
+            if isinstance(e, AuthenticationError):
+                not_attempted = policyids[index + 1 :]
+                break
 
     if not failed:
         status = "success"
@@ -1286,13 +1300,20 @@ async def delete_firewall_policies_bulk(
         status = "partial"
     else:
         status = "error"
-    return {
+    response: dict[str, Any] = {
         "status": status,
         "deleted_count": len(deleted),
         "deleted": deleted,
         "failed": failed,
         "message": f"Deleted {len(deleted)} of {len(policyids)} policies",
     }
+    if not_attempted:
+        response["not_attempted"] = not_attempted
+        response["message"] += (
+            f". The login failed, so the remaining {len(not_attempted)} were not attempted: "
+            "each would have logged in again with the same credentials."
+        )
+    return response
 
 
 @mcp.tool()
