@@ -1,7 +1,7 @@
 """Tests for object_tools module."""
 
 from collections.abc import Iterator
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -614,6 +614,136 @@ class TestUpdateAddressValues:
 
         assert result["status"] == "success"
         assert mock_fmg_instance.update.call_args.kwargs["fqdn"] == "www.example.com"
+
+
+class TestServicePortRanges:
+    """create_service_tcp_udp and update_service check a port range before
+    sending it (#150). The write is mocked to succeed, so only the check can
+    refuse."""
+
+    @pytest.fixture(autouse=True)
+    def _fresh_protocol_cache(self) -> Iterator[None]:
+        object_tools._TCP_UDP_PROTOCOL_CACHE.clear()
+        yield
+        object_tools._TCP_UDP_PROTOCOL_CACHE.clear()
+
+    @staticmethod
+    def _client() -> MagicMock:
+        client = MagicMock()
+        client.get_service = AsyncMock(
+            return_value={"name": "ALL_TCP", "protocol": 15, "tcp-portrange": ["1-65535"]}
+        )
+        client.create_service = AsyncMock(return_value={})
+        client.update_service = AsyncMock(return_value={})
+        return client
+
+    @pytest.mark.parametrize("field", ["tcp_portrange", "udp_portrange", "sctp_portrange"])
+    @pytest.mark.asyncio
+    async def test_create_refuses_a_bad_port_range(self, field: str) -> None:
+        client = self._client()
+        with patch("fortimanager_mcp.tools.object_tools.get_fmg_client", return_value=client):
+            result = await object_tools.create_service_tcp_udp(
+                adom="root", name="svc1", **{field: "80-70 abc 99999"}
+            )
+
+        assert result["status"] == "error"
+        assert result["error_code"] == "validation_error"
+        client.create_service.assert_not_called()
+
+    @pytest.mark.parametrize("field", ["tcp_portrange", "udp_portrange"])
+    @pytest.mark.asyncio
+    async def test_update_refuses_a_bad_port_range(self, field: str) -> None:
+        client = self._client()
+        with patch("fortimanager_mcp.tools.object_tools.get_fmg_client", return_value=client):
+            result = await object_tools.update_service(
+                adom="root", name="svc1", **{field: "80-70 abc 99999"}
+            )
+
+        assert result["status"] == "error"
+        assert result["error_code"] == "validation_error"
+        client.update_service.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "port_range", ["80", "8080-8090", "80 443 8080", "443:1024-65535", "0"]
+    )
+    @pytest.mark.asyncio
+    async def test_create_sends_a_good_port_range_as_given(self, port_range: str) -> None:
+        client = self._client()
+        with patch("fortimanager_mcp.tools.object_tools.get_fmg_client", return_value=client):
+            result = await object_tools.create_service_tcp_udp(
+                adom="root",
+                name="svc1",
+                tcp_portrange=port_range,
+                udp_portrange=port_range,
+                sctp_portrange=port_range,
+            )
+
+        assert result["status"] == "success"
+        client.create_service.assert_awaited_once_with(
+            "root",
+            {
+                "name": "svc1",
+                "protocol": 15,
+                "tcp-portrange": port_range,
+                "udp-portrange": port_range,
+                "sctp-portrange": port_range,
+            },
+        )
+
+    @pytest.mark.parametrize(
+        "port_range", ["80", "8080-8090", "80 443 8080", "443:1024-65535", "0"]
+    )
+    @pytest.mark.asyncio
+    async def test_update_sends_a_good_port_range_as_given(self, port_range: str) -> None:
+        client = self._client()
+        with patch("fortimanager_mcp.tools.object_tools.get_fmg_client", return_value=client):
+            result = await object_tools.update_service(
+                adom="root", name="svc1", tcp_portrange=port_range, udp_portrange=port_range
+            )
+
+        assert result["status"] == "success"
+        client.update_service.assert_awaited_once_with(
+            "root", "svc1", {"tcp-portrange": port_range, "udp-portrange": port_range}
+        )
+
+    @pytest.mark.parametrize(
+        ("tool", "field"),
+        [
+            ("create_service_tcp_udp", "tcp_portrange"),
+            ("create_service_tcp_udp", "udp_portrange"),
+            ("create_service_tcp_udp", "sctp_portrange"),
+            ("update_service", "tcp_portrange"),
+            ("update_service", "udp_portrange"),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_the_checked_port_range_is_sent(self, tool: str, field: str) -> None:
+        """The check strips the value; the stripped value is sent."""
+        client = self._client()
+        with patch("fortimanager_mcp.tools.object_tools.get_fmg_client", return_value=client):
+            result = await getattr(object_tools, tool)(
+                adom="root", name="svc1", **{field: " 80 443 "}
+            )
+
+        assert result["status"] == "success"
+        write = client.create_service if tool == "create_service_tcp_udp" else client.update_service
+        sent = write.await_args.args[-1]
+        assert sent[field.replace("_", "-")] == "80 443"
+
+    @pytest.mark.asyncio
+    async def test_update_still_sends_an_empty_port_range(self) -> None:
+        """An empty string was sent before the check and still is: whether
+        FortiManager clears the range with it was not measured."""
+        client = self._client()
+        with patch("fortimanager_mcp.tools.object_tools.get_fmg_client", return_value=client):
+            result = await object_tools.update_service(
+                adom="root", name="svc1", tcp_portrange="", udp_portrange="53"
+            )
+
+        assert result["status"] == "success"
+        client.update_service.assert_awaited_once_with(
+            "root", "svc1", {"tcp-portrange": "", "udp-portrange": "53"}
+        )
 
 
 class TestSearchTools:

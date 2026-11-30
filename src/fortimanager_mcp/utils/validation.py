@@ -476,10 +476,14 @@ IPV4_CIDR_PATTERN = re.compile(
     r"(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)/(?:[0-9]|[1-2][0-9]|3[0-2])\Z"
 )
 
-# Port range pattern: single port, port range, or space-separated ports.
+# Port range pattern: single port, port range, or space-separated ports,
+# each optionally followed by a source port or range after a colon, as in
+# the FortiOS CLI reference example 100-150:1100-1150 (firewall service
+# custom, tcp-portrange).
 # ASCII, because ``\d`` alone also matches other scripts' digits, which
 # int() then reads as numbers.
-PORT_RANGE_PATTERN = re.compile(r"^(\d{1,5}(-\d{1,5})?(\s+\d{1,5}(-\d{1,5})?)*)\Z", re.ASCII)
+_PORT_RANGE_ENTRY = r"\d{1,5}(-\d{1,5})?(:\d{1,5}(-\d{1,5})?)?"
+PORT_RANGE_PATTERN = re.compile(rf"^({_PORT_RANGE_ENTRY}(\s+{_PORT_RANGE_ENTRY})*)\Z", re.ASCII)
 
 # =============================================================================
 # Valid Values
@@ -1024,7 +1028,8 @@ def validate_port_range(port_range: str) -> str:
     """Validate port range format.
 
     Args:
-        port_range: Port range (e.g., "80", "8080-8090", "80 443 8080")
+        port_range: Port range (e.g., "80", "8080-8090", "80 443 8080", or
+            "443:1024-65535" with a source range after the colon)
 
     Returns:
         Validated port range (stripped)
@@ -1040,20 +1045,22 @@ def validate_port_range(port_range: str) -> str:
     if not PORT_RANGE_PATTERN.fullmatch(port_range):
         raise ValidationError(
             f"Invalid port range '{port_range}'. "
-            "Use formats like '80', '8080-8090', or '80 443 8080'."
+            "Use formats like '80', '8080-8090', '80 443 8080' or '443:1024-65535'."
         )
 
-    # Validate individual port values (1-65535)
+    # Validate individual port values (0-65535), destination and source.
+    # 0 is accepted: FortiOS ships a predefined service with tcp-portrange 0.
     for part in port_range.split():
-        if "-" in part:
-            start, end = part.split("-")
-            if not (1 <= int(start) <= 65535) or not (1 <= int(end) <= 65535):
-                raise ValidationError("Port values must be between 1 and 65535")
-            if int(start) > int(end):
-                raise ValidationError("Start port must be less than end port")
-        else:
-            if not (1 <= int(part) <= 65535):
-                raise ValidationError("Port value must be between 1 and 65535")
+        for half in part.split(":"):
+            if "-" in half:
+                start, end = half.split("-")
+                if not (0 <= int(start) <= 65535) or not (0 <= int(end) <= 65535):
+                    raise ValidationError("Port values must be between 0 and 65535")
+                if int(start) > int(end):
+                    raise ValidationError("Start port must be less than end port")
+            else:
+                if not (0 <= int(half) <= 65535):
+                    raise ValidationError("Port value must be between 0 and 65535")
 
     return port_range
 

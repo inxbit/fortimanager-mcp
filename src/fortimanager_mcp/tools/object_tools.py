@@ -29,6 +29,7 @@ from fortimanager_mcp.utils.validation import (
     validate_ipv4_address,
     validate_ipv4_subnet,
     validate_object_name,
+    validate_port_range,
 )
 
 logger = logging.getLogger(__name__)
@@ -936,6 +937,12 @@ async def create_service_tcp_udp(
 
         adom = validate_adom(adom)
         name = validate_object_name(name, "service")
+        if tcp_portrange:
+            tcp_portrange = validate_port_range(tcp_portrange)
+        if udp_portrange:
+            udp_portrange = validate_port_range(udp_portrange)
+        if sctp_portrange:
+            sctp_portrange = validate_port_range(sctp_portrange)
         client = _get_client()
 
         # The TCP/UDP/SCTP protocol enum code is version-dependent (see
@@ -1066,6 +1073,11 @@ async def update_service(
     try:
         adom = validate_adom(adom)
         name = validate_object_name(name, "service")
+        # An empty string is still sent as before; only a value is checked.
+        if tcp_portrange:
+            tcp_portrange = validate_port_range(tcp_portrange)
+        if udp_portrange:
+            udp_portrange = validate_port_range(udp_portrange)
         client = _get_client()
 
         data: dict[str, Any] = {}

@@ -954,6 +954,18 @@ class TestValidatePortRange:
             "8080-8090",
             "80 443 8080",
             "22 80-90 443",
+            # A source port or range after a colon, as in the FortiOS CLI
+            # reference example 100-150:1100-1150 (firewall service custom).
+            "443:1024-65535",
+            "100-150:1100-1150",
+            "80:1024",
+            "22 443:1024-65535",
+            # Port 0: FortiOS ships a predefined service with tcp-portrange 0.
+            # Not measured on FortiManager.
+            "0",
+            "0-65535",
+            "80:0",
+            "0:0",
         ],
     )
     def test_valid_port_ranges(self, port_range):
@@ -964,10 +976,15 @@ class TestValidatePortRange:
         "port_range",
         [
             "",
-            "0",  # Port 0 invalid
             "65536",  # Port > 65535
             "100-50",  # Start > end
             "abc",  # Non-numeric
+            "80-70 abc 99999",
+            "80:",
+            ":80",
+            "80:1024:2048",
+            "80:65536",
+            "80:2000-1000",
         ],
     )
     def test_invalid_port_ranges(self, port_range):
