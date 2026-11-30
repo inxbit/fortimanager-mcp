@@ -28,6 +28,7 @@ from fortimanager_mcp.utils.errors import (
 from fortimanager_mcp.utils.errors import (
     PermissionError as FMGPermissionError,
 )
+from fortimanager_mcp.utils.validation import obj_base
 
 logger = logging.getLogger(__name__)
 
@@ -2144,7 +2145,7 @@ class FortiManagerClient:
         if filter:
             params["filter"] = filter
 
-        result = await self.get(f"/pm/config/adom/{adom}/obj/firewall/address", **params)
+        result = await self.get(f"/pm/config/{obj_base(adom)}/obj/firewall/address", **params)
         return result if isinstance(result, list) else [result] if result else []
 
     async def get_address(
@@ -2156,7 +2157,7 @@ class FortiManagerClient:
 
         FNDN: GET /pm/config/adom/{adom}/obj/firewall/address/{name}
         """
-        return await self.get(f"/pm/config/adom/{adom}/obj/firewall/address/{name}")
+        return await self.get(f"/pm/config/{obj_base(adom)}/obj/firewall/address/{name}")
 
     async def create_address(
         self,
@@ -2168,7 +2169,7 @@ class FortiManagerClient:
         FNDN: ADD /pm/config/adom/{adom}/obj/firewall/address
         """
         return await self.add(
-            f"/pm/config/adom/{adom}/obj/firewall/address",
+            f"/pm/config/{obj_base(adom)}/obj/firewall/address",
             data=address,
         )
 
@@ -2183,7 +2184,7 @@ class FortiManagerClient:
         FNDN: UPDATE /pm/config/adom/{adom}/obj/firewall/address/{name}
         """
         return await self.update(
-            f"/pm/config/adom/{adom}/obj/firewall/address/{name}",
+            f"/pm/config/{obj_base(adom)}/obj/firewall/address/{name}",
             **data,
         )
 
@@ -2196,7 +2197,7 @@ class FortiManagerClient:
 
         FNDN: DELETE /pm/config/adom/{adom}/obj/firewall/address/{name}
         """
-        return await self.delete(f"/pm/config/adom/{adom}/obj/firewall/address/{name}")
+        return await self.delete(f"/pm/config/{obj_base(adom)}/obj/firewall/address/{name}")
 
     # =========================================================================
     # Firewall Objects - Address Groups
@@ -2218,7 +2219,7 @@ class FortiManagerClient:
         if filter:
             params["filter"] = filter
 
-        result = await self.get(f"/pm/config/adom/{adom}/obj/firewall/addrgrp", **params)
+        result = await self.get(f"/pm/config/{obj_base(adom)}/obj/firewall/addrgrp", **params)
         return result if isinstance(result, list) else [result] if result else []
 
     async def get_address_group(
@@ -2230,7 +2231,7 @@ class FortiManagerClient:
 
         FNDN: GET /pm/config/adom/{adom}/obj/firewall/addrgrp/{name}
         """
-        return await self.get(f"/pm/config/adom/{adom}/obj/firewall/addrgrp/{name}")
+        return await self.get(f"/pm/config/{obj_base(adom)}/obj/firewall/addrgrp/{name}")
 
     async def create_address_group(
         self,
@@ -2242,7 +2243,7 @@ class FortiManagerClient:
         FNDN: ADD /pm/config/adom/{adom}/obj/firewall/addrgrp
         """
         return await self.add(
-            f"/pm/config/adom/{adom}/obj/firewall/addrgrp",
+            f"/pm/config/{obj_base(adom)}/obj/firewall/addrgrp",
             data=group,
         )
 
@@ -2257,7 +2258,7 @@ class FortiManagerClient:
         FNDN: UPDATE /pm/config/adom/{adom}/obj/firewall/addrgrp/{name}
         """
         return await self.update(
-            f"/pm/config/adom/{adom}/obj/firewall/addrgrp/{name}",
+            f"/pm/config/{obj_base(adom)}/obj/firewall/addrgrp/{name}",
             **data,
         )
 
@@ -2270,7 +2271,7 @@ class FortiManagerClient:
 
         FNDN: DELETE /pm/config/adom/{adom}/obj/firewall/addrgrp/{name}
         """
-        return await self.delete(f"/pm/config/adom/{adom}/obj/firewall/addrgrp/{name}")
+        return await self.delete(f"/pm/config/{obj_base(adom)}/obj/firewall/addrgrp/{name}")
 
     # =========================================================================
     # Firewall Objects - Services
@@ -2292,7 +2293,9 @@ class FortiManagerClient:
         if filter:
             params["filter"] = filter
 
-        result = await self.get(f"/pm/config/adom/{adom}/obj/firewall/service/custom", **params)
+        result = await self.get(
+            f"/pm/config/{obj_base(adom)}/obj/firewall/service/custom", **params
+        )
         return result if isinstance(result, list) else [result] if result else []
 
     async def get_service(
@@ -2304,7 +2307,7 @@ class FortiManagerClient:
 
         FNDN: GET /pm/config/adom/{adom}/obj/firewall/service/custom/{name}
         """
-        return await self.get(f"/pm/config/adom/{adom}/obj/firewall/service/custom/{name}")
+        return await self.get(f"/pm/config/{obj_base(adom)}/obj/firewall/service/custom/{name}")
 
     async def create_service(
         self,
@@ -2316,7 +2319,7 @@ class FortiManagerClient:
         FNDN: ADD /pm/config/adom/{adom}/obj/firewall/service/custom
         """
         return await self.add(
-            f"/pm/config/adom/{adom}/obj/firewall/service/custom",
+            f"/pm/config/{obj_base(adom)}/obj/firewall/service/custom",
             data=service,
         )
 
@@ -2331,7 +2334,7 @@ class FortiManagerClient:
         FNDN: UPDATE /pm/config/adom/{adom}/obj/firewall/service/custom/{name}
         """
         return await self.update(
-            f"/pm/config/adom/{adom}/obj/firewall/service/custom/{name}",
+            f"/pm/config/{obj_base(adom)}/obj/firewall/service/custom/{name}",
             **data,
         )
 
@@ -2344,7 +2347,7 @@ class FortiManagerClient:
 
         FNDN: DELETE /pm/config/adom/{adom}/obj/firewall/service/custom/{name}
         """
-        return await self.delete(f"/pm/config/adom/{adom}/obj/firewall/service/custom/{name}")
+        return await self.delete(f"/pm/config/{obj_base(adom)}/obj/firewall/service/custom/{name}")
 
     # =========================================================================
     # Firewall Objects - Service Groups
@@ -2366,7 +2369,7 @@ class FortiManagerClient:
         if filter:
             params["filter"] = filter
 
-        result = await self.get(f"/pm/config/adom/{adom}/obj/firewall/service/group", **params)
+        result = await self.get(f"/pm/config/{obj_base(adom)}/obj/firewall/service/group", **params)
         return result if isinstance(result, list) else [result] if result else []
 
     async def get_service_group(
@@ -2378,7 +2381,7 @@ class FortiManagerClient:
 
         FNDN: GET /pm/config/adom/{adom}/obj/firewall/service/group/{name}
         """
-        return await self.get(f"/pm/config/adom/{adom}/obj/firewall/service/group/{name}")
+        return await self.get(f"/pm/config/{obj_base(adom)}/obj/firewall/service/group/{name}")
 
     async def create_service_group(
         self,
@@ -2390,7 +2393,7 @@ class FortiManagerClient:
         FNDN: ADD /pm/config/adom/{adom}/obj/firewall/service/group
         """
         return await self.add(
-            f"/pm/config/adom/{adom}/obj/firewall/service/group",
+            f"/pm/config/{obj_base(adom)}/obj/firewall/service/group",
             data=group,
         )
 
@@ -2405,7 +2408,7 @@ class FortiManagerClient:
         FNDN: UPDATE /pm/config/adom/{adom}/obj/firewall/service/group/{name}
         """
         return await self.update(
-            f"/pm/config/adom/{adom}/obj/firewall/service/group/{name}",
+            f"/pm/config/{obj_base(adom)}/obj/firewall/service/group/{name}",
             **data,
         )
 
@@ -2418,7 +2421,7 @@ class FortiManagerClient:
 
         FNDN: DELETE /pm/config/adom/{adom}/obj/firewall/service/group/{name}
         """
-        return await self.delete(f"/pm/config/adom/{adom}/obj/firewall/service/group/{name}")
+        return await self.delete(f"/pm/config/{obj_base(adom)}/obj/firewall/service/group/{name}")
 
     # =========================================================================
     # Security Profiles - IPS Sensor
@@ -2440,7 +2443,7 @@ class FortiManagerClient:
         if filter:
             params["filter"] = filter
 
-        result = await self.get(f"/pm/config/adom/{adom}/obj/ips/sensor", **params)
+        result = await self.get(f"/pm/config/{obj_base(adom)}/obj/ips/sensor", **params)
         return result if isinstance(result, list) else [result] if result else []
 
     async def get_ips_sensor(self, adom: str, name: str) -> dict[str, Any]:
@@ -2448,14 +2451,14 @@ class FortiManagerClient:
 
         FNDN: GET /pm/config/adom/{adom}/obj/ips/sensor/{sensor}
         """
-        return await self.get(f"/pm/config/adom/{adom}/obj/ips/sensor/{name}")
+        return await self.get(f"/pm/config/{obj_base(adom)}/obj/ips/sensor/{name}")
 
     async def create_ips_sensor(self, adom: str, sensor: dict[str, Any]) -> dict[str, Any]:
         """Create an IPS sensor.
 
         FNDN: ADD /pm/config/adom/{adom}/obj/ips/sensor
         """
-        return await self.add(f"/pm/config/adom/{adom}/obj/ips/sensor", data=sensor)
+        return await self.add(f"/pm/config/{obj_base(adom)}/obj/ips/sensor", data=sensor)
 
     async def update_ips_sensor(
         self,
@@ -2467,21 +2470,21 @@ class FortiManagerClient:
 
         FNDN: UPDATE /pm/config/adom/{adom}/obj/ips/sensor/{sensor}
         """
-        return await self.update(f"/pm/config/adom/{adom}/obj/ips/sensor/{name}", **data)
+        return await self.update(f"/pm/config/{obj_base(adom)}/obj/ips/sensor/{name}", **data)
 
     async def delete_ips_sensor(self, adom: str, name: str) -> dict[str, Any]:
         """Delete an IPS sensor.
 
         FNDN: DELETE /pm/config/adom/{adom}/obj/ips/sensor/{sensor}
         """
-        return await self.delete(f"/pm/config/adom/{adom}/obj/ips/sensor/{name}")
+        return await self.delete(f"/pm/config/{obj_base(adom)}/obj/ips/sensor/{name}")
 
     async def list_ips_sensor_entries(self, adom: str, sensor: str) -> list[dict[str, Any]]:
         """List the signature-override entries of an IPS sensor.
 
         FNDN: GET /pm/config/adom/{adom}/obj/ips/sensor/{sensor}/entries
         """
-        result = await self.get(f"/pm/config/adom/{adom}/obj/ips/sensor/{sensor}/entries")
+        result = await self.get(f"/pm/config/{obj_base(adom)}/obj/ips/sensor/{sensor}/entries")
         return result if isinstance(result, list) else [result] if result else []
 
     async def add_ips_sensor_entry(
@@ -2501,7 +2504,9 @@ class FortiManagerClient:
 
         FNDN: ADD /pm/config/adom/{adom}/obj/ips/sensor/{sensor}/entries
         """
-        return await self.add(f"/pm/config/adom/{adom}/obj/ips/sensor/{sensor}/entries", data=entry)
+        return await self.add(
+            f"/pm/config/{obj_base(adom)}/obj/ips/sensor/{sensor}/entries", data=entry
+        )
 
     async def delete_ips_sensor_entry(
         self,
@@ -2514,7 +2519,7 @@ class FortiManagerClient:
         FNDN: DELETE /pm/config/adom/{adom}/obj/ips/sensor/{sensor}/entries/{entries}
         """
         return await self.delete(
-            f"/pm/config/adom/{adom}/obj/ips/sensor/{sensor}/entries/{entry_id}"
+            f"/pm/config/{obj_base(adom)}/obj/ips/sensor/{sensor}/entries/{entry_id}"
         )
 
     # =========================================================================
@@ -2537,7 +2542,9 @@ class FortiManagerClient:
         if filter:
             params["filter"] = filter
 
-        result = await self.get(f"/pm/config/adom/{adom}/obj/firewall/ssl-ssh-profile", **params)
+        result = await self.get(
+            f"/pm/config/{obj_base(adom)}/obj/firewall/ssl-ssh-profile", **params
+        )
         return result if isinstance(result, list) else [result] if result else []
 
     async def get_profile_group(self, adom: str, name: str) -> dict[str, Any]:
@@ -2545,21 +2552,23 @@ class FortiManagerClient:
 
         FNDN: GET /pm/config/adom/{adom}/obj/firewall/profile-group/{name}
         """
-        return await self.get(f"/pm/config/adom/{adom}/obj/firewall/profile-group/{name}")
+        return await self.get(f"/pm/config/{obj_base(adom)}/obj/firewall/profile-group/{name}")
 
     async def get_ssl_ssh_profile(self, adom: str, name: str) -> dict[str, Any]:
         """Get a specific SSL/SSH inspection profile.
 
         FNDN: GET /pm/config/adom/{adom}/obj/firewall/ssl-ssh-profile/{ssl-ssh-profile}
         """
-        return await self.get(f"/pm/config/adom/{adom}/obj/firewall/ssl-ssh-profile/{name}")
+        return await self.get(f"/pm/config/{obj_base(adom)}/obj/firewall/ssl-ssh-profile/{name}")
 
     async def create_ssl_ssh_profile(self, adom: str, profile: dict[str, Any]) -> dict[str, Any]:
         """Create an SSL/SSH inspection profile.
 
         FNDN: ADD /pm/config/adom/{adom}/obj/firewall/ssl-ssh-profile
         """
-        return await self.add(f"/pm/config/adom/{adom}/obj/firewall/ssl-ssh-profile", data=profile)
+        return await self.add(
+            f"/pm/config/{obj_base(adom)}/obj/firewall/ssl-ssh-profile", data=profile
+        )
 
     async def update_ssl_ssh_profile(
         self,
@@ -2572,7 +2581,7 @@ class FortiManagerClient:
         FNDN: UPDATE /pm/config/adom/{adom}/obj/firewall/ssl-ssh-profile/{ssl-ssh-profile}
         """
         return await self.update(
-            f"/pm/config/adom/{adom}/obj/firewall/ssl-ssh-profile/{name}", **data
+            f"/pm/config/{obj_base(adom)}/obj/firewall/ssl-ssh-profile/{name}", **data
         )
 
     async def delete_ssl_ssh_profile(self, adom: str, name: str) -> dict[str, Any]:
@@ -2580,7 +2589,7 @@ class FortiManagerClient:
 
         FNDN: DELETE /pm/config/adom/{adom}/obj/firewall/ssl-ssh-profile/{ssl-ssh-profile}
         """
-        return await self.delete(f"/pm/config/adom/{adom}/obj/firewall/ssl-ssh-profile/{name}")
+        return await self.delete(f"/pm/config/{obj_base(adom)}/obj/firewall/ssl-ssh-profile/{name}")
 
     # =========================================================================
     # Security Profiles - DLP Profile
@@ -2602,7 +2611,7 @@ class FortiManagerClient:
         if filter:
             params["filter"] = filter
 
-        result = await self.get(f"/pm/config/adom/{adom}/obj/dlp/profile", **params)
+        result = await self.get(f"/pm/config/{obj_base(adom)}/obj/dlp/profile", **params)
         return result if isinstance(result, list) else [result] if result else []
 
     async def get_dlp_profile(self, adom: str, name: str) -> dict[str, Any]:
@@ -2610,14 +2619,14 @@ class FortiManagerClient:
 
         FNDN: GET /pm/config/adom/{adom}/obj/dlp/profile/{profile}
         """
-        return await self.get(f"/pm/config/adom/{adom}/obj/dlp/profile/{name}")
+        return await self.get(f"/pm/config/{obj_base(adom)}/obj/dlp/profile/{name}")
 
     async def create_dlp_profile(self, adom: str, profile: dict[str, Any]) -> dict[str, Any]:
         """Create a DLP profile.
 
         FNDN: ADD /pm/config/adom/{adom}/obj/dlp/profile
         """
-        return await self.add(f"/pm/config/adom/{adom}/obj/dlp/profile", data=profile)
+        return await self.add(f"/pm/config/{obj_base(adom)}/obj/dlp/profile", data=profile)
 
     async def update_dlp_profile(
         self,
@@ -2629,14 +2638,14 @@ class FortiManagerClient:
 
         FNDN: UPDATE /pm/config/adom/{adom}/obj/dlp/profile/{profile}
         """
-        return await self.update(f"/pm/config/adom/{adom}/obj/dlp/profile/{name}", **data)
+        return await self.update(f"/pm/config/{obj_base(adom)}/obj/dlp/profile/{name}", **data)
 
     async def delete_dlp_profile(self, adom: str, name: str) -> dict[str, Any]:
         """Delete a DLP profile.
 
         FNDN: DELETE /pm/config/adom/{adom}/obj/dlp/profile/{profile}
         """
-        return await self.delete(f"/pm/config/adom/{adom}/obj/dlp/profile/{name}")
+        return await self.delete(f"/pm/config/{obj_base(adom)}/obj/dlp/profile/{name}")
 
     # =========================================================================
     # Security Profiles - WAF Profile
@@ -2658,7 +2667,7 @@ class FortiManagerClient:
         if filter:
             params["filter"] = filter
 
-        result = await self.get(f"/pm/config/adom/{adom}/obj/waf/profile", **params)
+        result = await self.get(f"/pm/config/{obj_base(adom)}/obj/waf/profile", **params)
         return result if isinstance(result, list) else [result] if result else []
 
     async def get_waf_profile(self, adom: str, name: str) -> dict[str, Any]:
@@ -2666,14 +2675,14 @@ class FortiManagerClient:
 
         FNDN: GET /pm/config/adom/{adom}/obj/waf/profile/{profile}
         """
-        return await self.get(f"/pm/config/adom/{adom}/obj/waf/profile/{name}")
+        return await self.get(f"/pm/config/{obj_base(adom)}/obj/waf/profile/{name}")
 
     async def create_waf_profile(self, adom: str, profile: dict[str, Any]) -> dict[str, Any]:
         """Create a WAF profile.
 
         FNDN: ADD /pm/config/adom/{adom}/obj/waf/profile
         """
-        return await self.add(f"/pm/config/adom/{adom}/obj/waf/profile", data=profile)
+        return await self.add(f"/pm/config/{obj_base(adom)}/obj/waf/profile", data=profile)
 
     async def update_waf_profile(
         self,
@@ -2685,14 +2694,14 @@ class FortiManagerClient:
 
         FNDN: UPDATE /pm/config/adom/{adom}/obj/waf/profile/{profile}
         """
-        return await self.update(f"/pm/config/adom/{adom}/obj/waf/profile/{name}", **data)
+        return await self.update(f"/pm/config/{obj_base(adom)}/obj/waf/profile/{name}", **data)
 
     async def delete_waf_profile(self, adom: str, name: str) -> dict[str, Any]:
         """Delete a WAF profile.
 
         FNDN: DELETE /pm/config/adom/{adom}/obj/waf/profile/{profile}
         """
-        return await self.delete(f"/pm/config/adom/{adom}/obj/waf/profile/{name}")
+        return await self.delete(f"/pm/config/{obj_base(adom)}/obj/waf/profile/{name}")
 
     # =========================================================================
     # Workspace Mode (ADOM Locking)

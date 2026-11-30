@@ -1,0 +1,169 @@
+"""Object-database paths for the Global ADOM.
+
+The Global ADOM has its own branch of the tree: ``obj_base()`` in
+``utils/validation.py`` gives ``global`` for it and ``adom/{adom}`` for
+every other ADOM. Its docstring records the live evidence for
+``firewall/address`` only: ``/pm/config/global/obj/firewall/address``
+returns objects and ``/pm/config/adom/global/obj/firewall/address`` is
+refused with "Invalid url". That every other object table takes the same
+form is assumed, not measured.
+
+Every request below reaches a fake pyFMG under the real client. Each verb
+answers success, so a tool that stops before sending would send nothing
+and fail the comparison. An ordinary ADOM is the control: its path is the
+one it always had.
+"""
+
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from fortimanager_mcp.api.client import FortiManagerClient
+from fortimanager_mcp.tools import object_tools
+from fortimanager_mcp.tools import security_profile_advanced_tools as adv
+
+VERBS = ("get", "add", "set", "update", "delete", "execute")
+
+#: (adom given, object base it must reach)
+ADOMS = [
+    ("global", "/pm/config/global/obj/"),
+    ("Global", "/pm/config/global/obj/"),
+    ("root", "/pm/config/adom/root/obj/"),
+]
+
+
+def _answer_everything(fmg: MagicMock) -> None:
+    for verb in VERBS:
+        getattr(fmg, verb).return_value = (0, {})
+
+
+def _sent(fmg: MagicMock) -> list[tuple[str, str]]:
+    """(verb, url) of every request the fake received, the version probe aside."""
+    return [
+        (verb, call.args[0])
+        for verb in VERBS
+        for call in getattr(fmg, verb).call_args_list
+        if call.args and call.args[0] != "/sys/status"
+    ]
+
+
+# (client method, arguments after adom, verb, path below the object base)
+FIREWALL_AND_PROFILE_METHODS: list[tuple[str, tuple[Any, ...], str, str]] = [
+    ("list_addresses", (), "get", "firewall/address"),
+    ("get_address", ("h1",), "get", "firewall/address/h1"),
+    ("create_address", ({"name": "h1"},), "add", "firewall/address"),
+    ("update_address", ("h1", {"comment": "c"}), "update", "firewall/address/h1"),
+    ("delete_address", ("h1",), "delete", "firewall/address/h1"),
+    ("list_address_groups", (), "get", "firewall/addrgrp"),
+    ("get_address_group", ("g1",), "get", "firewall/addrgrp/g1"),
+    ("create_address_group", ({"name": "g1"},), "add", "firewall/addrgrp"),
+    ("update_address_group", ("g1", {"comment": "c"}), "update", "firewall/addrgrp/g1"),
+    ("delete_address_group", ("g1",), "delete", "firewall/addrgrp/g1"),
+    ("list_services", (), "get", "firewall/service/custom"),
+    ("get_service", ("s1",), "get", "firewall/service/custom/s1"),
+    ("create_service", ({"name": "s1"},), "add", "firewall/service/custom"),
+    ("update_service", ("s1", {"comment": "c"}), "update", "firewall/service/custom/s1"),
+    ("delete_service", ("s1",), "delete", "firewall/service/custom/s1"),
+    ("list_service_groups", (), "get", "firewall/service/group"),
+    ("get_service_group", ("sg1",), "get", "firewall/service/group/sg1"),
+    ("create_service_group", ({"name": "sg1"},), "add", "firewall/service/group"),
+    ("update_service_group", ("sg1", {"comment": "c"}), "update", "firewall/service/group/sg1"),
+    ("delete_service_group", ("sg1",), "delete", "firewall/service/group/sg1"),
+    ("list_ips_sensors", (), "get", "ips/sensor"),
+    ("get_ips_sensor", ("sensor1",), "get", "ips/sensor/sensor1"),
+    ("create_ips_sensor", ({"name": "sensor1"},), "add", "ips/sensor"),
+    ("update_ips_sensor", ("sensor1", {"comment": "c"}), "update", "ips/sensor/sensor1"),
+    ("delete_ips_sensor", ("sensor1",), "delete", "ips/sensor/sensor1"),
+    ("list_ips_sensor_entries", ("sensor1",), "get", "ips/sensor/sensor1/entries"),
+    ("add_ips_sensor_entry", ("sensor1", {"action": "pass"}), "add", "ips/sensor/sensor1/entries"),
+    ("delete_ips_sensor_entry", ("sensor1", 2), "delete", "ips/sensor/sensor1/entries/2"),
+    ("list_ssl_ssh_profiles", (), "get", "firewall/ssl-ssh-profile"),
+    ("get_ssl_ssh_profile", ("p1",), "get", "firewall/ssl-ssh-profile/p1"),
+    ("create_ssl_ssh_profile", ({"name": "p1"},), "add", "firewall/ssl-ssh-profile"),
+    ("update_ssl_ssh_profile", ("p1", {"comment": "c"}), "update", "firewall/ssl-ssh-profile/p1"),
+    ("delete_ssl_ssh_profile", ("p1",), "delete", "firewall/ssl-ssh-profile/p1"),
+    ("get_profile_group", ("pg1",), "get", "firewall/profile-group/pg1"),
+    ("list_dlp_profiles", (), "get", "dlp/profile"),
+    ("get_dlp_profile", ("d1",), "get", "dlp/profile/d1"),
+    ("create_dlp_profile", ({"name": "d1"},), "add", "dlp/profile"),
+    ("update_dlp_profile", ("d1", {"comment": "c"}), "update", "dlp/profile/d1"),
+    ("delete_dlp_profile", ("d1",), "delete", "dlp/profile/d1"),
+    ("list_waf_profiles", (), "get", "waf/profile"),
+    ("get_waf_profile", ("w1",), "get", "waf/profile/w1"),
+    ("create_waf_profile", ({"name": "w1"},), "add", "waf/profile"),
+    ("update_waf_profile", ("w1", {"comment": "c"}), "update", "waf/profile/w1"),
+    ("delete_waf_profile", ("w1",), "delete", "waf/profile/w1"),
+]
+
+
+class TestFirewallObjectsAndProfiles:
+    """Addresses, address groups, services, service groups and the IPS,
+    SSL/SSH, profile-group, DLP and WAF tables. The changelog entry for #82
+    named IPS, SSL/SSH, DLP and WAF as fixed for Global, but their client
+    methods built ``adom/{adom}`` themselves."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("adom", "base"), ADOMS)
+    @pytest.mark.parametrize(("method", "args", "verb", "tail"), FIREWALL_AND_PROFILE_METHODS)
+    async def test_client_method_reaches_the_object_base(
+        self,
+        mock_client: FortiManagerClient,
+        mock_fmg_instance: MagicMock,
+        method: str,
+        args: tuple[Any, ...],
+        verb: str,
+        tail: str,
+        adom: str,
+        base: str,
+    ) -> None:
+        _answer_everything(mock_fmg_instance)
+
+        await getattr(mock_client, method)(adom, *args)
+
+        assert _sent(mock_fmg_instance) == [(verb, base + tail)]
+
+    # The twelve tools of the report (#150 item 2), through the tool itself.
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("adom", "base"), ADOMS)
+    @pytest.mark.parametrize(
+        ("module", "tool", "kwargs", "verb", "tail"),
+        [
+            (object_tools, "list_addresses", {}, "get", "firewall/address"),
+            (object_tools, "get_address", {"name": "h1"}, "get", "firewall/address/h1"),
+            (
+                object_tools,
+                "create_address_host",
+                {"name": "h1", "ip": "192.0.2.10"},
+                "add",
+                "firewall/address",
+            ),
+            (object_tools, "delete_address", {"name": "h1"}, "delete", "firewall/address/h1"),
+            (object_tools, "list_address_groups", {}, "get", "firewall/addrgrp"),
+            (object_tools, "list_services", {}, "get", "firewall/service/custom"),
+            (object_tools, "list_service_groups", {}, "get", "firewall/service/group"),
+            (adv, "list_ips_sensors", {}, "get", "ips/sensor"),
+            (adv, "get_ips_sensor", {"name": "default"}, "get", "ips/sensor/default"),
+            (adv, "list_ssl_ssh_profiles", {}, "get", "firewall/ssl-ssh-profile"),
+            (adv, "list_dlp_profiles", {}, "get", "dlp/profile"),
+            (adv, "list_waf_profiles", {}, "get", "waf/profile"),
+        ],
+    )
+    async def test_tool_reaches_the_object_base(
+        self,
+        mock_client: FortiManagerClient,
+        mock_fmg_instance: MagicMock,
+        module: Any,
+        tool: str,
+        kwargs: dict[str, Any],
+        verb: str,
+        tail: str,
+        adom: str,
+        base: str,
+    ) -> None:
+        _answer_everything(mock_fmg_instance)
+
+        with patch.object(module, "get_fmg_client", return_value=mock_client):
+            await getattr(module, tool)(adom=adom, **kwargs)
+
+        assert _sent(mock_fmg_instance) == [(verb, base + tail)]
