@@ -13,7 +13,9 @@ Based on FNDN FortiManager 7.6.5 API specifications.
 
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from functools import wraps
 from typing import Any
 
 from fortimanager_mcp.server import get_fmg_client, mcp
@@ -21,7 +23,11 @@ from fortimanager_mcp.utils.config import get_default_adom, get_default_device
 from fortimanager_mcp.utils.device_proxy import in_vdom as _in_vdom
 from fortimanager_mcp.utils.device_proxy import proxy_error as _proxy_error
 from fortimanager_mcp.utils.device_proxy import proxy_results as _proxy_results
-from fortimanager_mcp.utils.errors import ResourceNotFoundError, client_safe_error
+from fortimanager_mcp.utils.errors import (
+    AuthenticationError,
+    ResourceNotFoundError,
+    client_safe_error,
+)
 from fortimanager_mcp.utils.redaction import strip_secret_fields
 from fortimanager_mcp.utils.validation import (
     ValidationError,
@@ -773,7 +779,30 @@ def _summarize_bgp_status(neighbors: Any, paths: Any, routes: Any) -> dict[str, 
     }
 
 
+def _stop_at_rejected_login[**P](
+    tool: Callable[P, Awaitable[dict[str, Any]]],
+) -> Callable[P, Awaitable[dict[str, Any]]]:
+    """Answer a rejected login with the tool's error, at any read of the tool.
+
+    The reads raise it rather than note an unreadable source and go on
+    (``_live_get``): each later read would log in again with the same
+    credentials, past FortiManager's default admin-lockout-threshold of 3.
+    """
+
+    @wraps(tool)
+    async def answer(*args: P.args, **kwargs: P.kwargs) -> dict[str, Any]:
+        try:
+            return await tool(*args, **kwargs)
+        except AuthenticationError as e:
+            logger.error(f"{tool.__name__} stopped at a rejected login: {e}")
+            msg, code = client_safe_error(e)
+            return {"error": msg, "error_code": code}
+
+    return answer
+
+
 @mcp.tool()
+@_stop_at_rejected_login
 async def get_device_bgp_status(
     adom: str | None = None,
     device: str | None = None,
@@ -883,9 +912,9 @@ async def _live_get(
 ) -> tuple[Any, str | None]:
     """GET a FortiOS monitor endpoint through the FMG proxy.
 
-    Returns ``(results, None)`` or ``(None, reason)``; never raises, so one
-    unreadable source leaves the rest of the diagnosis intact. ``vdom`` is
-    validated by the caller.
+    Returns ``(results, None)`` or ``(None, reason)``, so one unreadable
+    source leaves the rest of the diagnosis intact. Only a rejected login is
+    raised (``_stop_at_rejected_login``). ``vdom`` is validated by the caller.
     """
     try:
         raw = await client.proxy_call(
@@ -893,6 +922,8 @@ async def _live_get(
             resource=_in_vdom(resource, vdom),
             target=[f"/adom/{adom}/device/{device}"],
         )
+    except AuthenticationError:
+        raise
     except Exception as e:
         msg, _ = client_safe_error(e)
         return None, msg
@@ -1125,6 +1156,7 @@ def _verdict(
 
 
 @mcp.tool()
+@_stop_at_rejected_login
 async def diagnose_ipsec_tunnel(
     device: str,
     tunnel: str,
@@ -1203,6 +1235,8 @@ async def diagnose_ipsec_tunnel(
             config = _first(config) if isinstance(config, list) else config
             if isinstance(config, dict):
                 underlay_ev["admin_status"] = config.get("status")
+        except AuthenticationError:
+            raise
         except Exception as e:
             msg, _ = client_safe_error(e)
             unverified.append(f"underlay config: {msg}")

@@ -19,7 +19,11 @@ from fortimanager_mcp.utils.config import get_default_adom, get_default_device, 
 from fortimanager_mcp.utils.device_proxy import in_vdom as _in_vdom
 from fortimanager_mcp.utils.device_proxy import proxy_error as _proxy_error
 from fortimanager_mcp.utils.device_proxy import proxy_results as _proxy_results
-from fortimanager_mcp.utils.errors import ResourceNotFoundError, client_safe_error
+from fortimanager_mcp.utils.errors import (
+    AuthenticationError,
+    ResourceNotFoundError,
+    client_safe_error,
+)
 from fortimanager_mcp.utils.install_gate import task_state
 from fortimanager_mcp.utils.redaction import safe_device_message, strip_secret_fields
 from fortimanager_mcp.utils.responses import (
@@ -368,11 +372,18 @@ async def _fetch_saved_blueprint(
     client: FortiManagerClient, adom: str, name: str
 ) -> tuple[bool | None, Any]:
     """(True, record), (False, None) if not found (-3), (None, None) if the
-    lookup failed for another reason."""
+    lookup failed for another reason.
+
+    A rejected login is raised, here and in the other lookups of
+    add_model_device: every later request of the call would log in again
+    with the same credentials, past FortiManager's default
+    admin-lockout-threshold of 3 (#107)."""
     try:
         return True, await client.get(f"/pm/config/adom/{adom}/obj/fmg/device/blueprint/{name}")
     except ResourceNotFoundError:
         return False, None
+    except AuthenticationError:
+        raise
     except Exception:
         return None, None
 
@@ -387,6 +398,8 @@ async def _object_state(client: FortiManagerClient, urls: list[str]) -> bool | N
             return True
         except ResourceNotFoundError:
             continue
+        except AuthenticationError:
+            raise
         except Exception:
             unverified = True
     return None if unverified else False
@@ -855,6 +868,8 @@ async def _lookup_device(
         record = await client.get_device(name, adom=adom)
     except ResourceNotFoundError:
         return False, {}
+    except AuthenticationError:
+        raise
     except Exception:
         return None, {}
     if isinstance(record, list):
@@ -872,6 +887,8 @@ async def _serial_users(client: FortiManagerClient, adom: str, serial: str) -> l
         rows = await client.list_devices(
             adom=adom, fields=["name", "sn"], filter=["sn", "==", serial]
         )
+    except AuthenticationError:
+        raise
     except Exception:
         return None
     return [
@@ -1260,8 +1277,9 @@ async def add_model_device(
         # FMG can fail a blueprint step after the device record is written
         # (seen live: -1 "Internal error", device present). Say so, or the
         # retry fails with "Serial number already in use" -- but only for a
-        # device this call can be shown to have created.
-        if add_attempted and not isinstance(e, ValidationError):
+        # device this call can be shown to have created. Not after a rejected
+        # login: the lookup would present the same credentials again.
+        if add_attempted and not isinstance(e, ValidationError | AuthenticationError):
             created = await _created_by_this_call(
                 _get_client(), adom, name, serial_number, absent_before
             )
