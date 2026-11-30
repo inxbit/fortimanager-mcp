@@ -1298,6 +1298,7 @@ def _firmware_blueprint_refusal(name: str, subject: str) -> dict[str, Any]:
 
 #: fmg/variable ``type`` values whose content must not be echoed back.
 _SECRET_VARIABLE_TYPES = frozenset({1, "1", "password"})
+_PASSWORD_NOT_COMPARED = "password-type value, not readable through this server, so not compared"
 
 
 def _summarize_metadata_variable(raw: dict[str, Any]) -> dict[str, Any]:
@@ -1511,8 +1512,14 @@ async def check_device_variables(
       - match: every mapping the device has holds the expected value
       - mismatch: a device mapping holds another value; one entry per
         differing scope, named in ``vdom``
+      - cannot_verify: a password-type variable the device has a mapping
+        for. Its value is not readable through this server, so it is not
+        compared; one entry per scope, with no value
       - not_mapped: no device mapping, so templates get the ADOM default
       - undefined: no such variable exists in the ADOM
+
+    ``ok`` is true only when every expected variable is a match. An entry in
+    ``cannot_verify`` makes it false although nothing was found to differ.
 
     Args:
         adom: ADOM name
@@ -1522,7 +1529,8 @@ async def check_device_variables(
 
     Returns:
         dict: status, ok (all match), match / mismatch[{name, expected,
-        actual, vdom}] / not_mapped / undefined lists
+        actual, vdom}] / cannot_verify[{name, vdom, reason}] / not_mapped /
+        undefined lists (password-type values masked)
     """
     try:
         adom = validate_adom(adom)
@@ -1532,9 +1540,13 @@ async def check_device_variables(
         # A device can hold one mapping per scope (see set_metadata_variable),
         # so every scope has to hold the value for it to have landed.
         values = _device_variable_values(variables, device)
+        # Password-type values are masked when loaded, so they cannot be
+        # compared; comparing them before the mask would confirm a guess.
+        secret = {var["name"] for var in variables if var["type"] == "password"}
 
         match: list[str] = []
         mismatch: list[dict[str, Any]] = []
+        cannot_verify: list[dict[str, Any]] = []
         not_mapped: list[dict[str, Any]] = []
         undefined: list[str] = []
         for name, want in wanted.items():
@@ -1544,7 +1556,18 @@ async def check_device_variables(
             got = values[name]
             differing = [m for m in got.get("scopes", []) if m["value"] != want]
             if got["source"] != "device":
-                not_mapped.append({"name": name, "expected": want, "default": got["value"]})
+                not_mapped.append(
+                    {
+                        "name": name,
+                        "expected": MASK_VALUE if name in secret else want,
+                        "default": got["value"],
+                    }
+                )
+            elif name in secret:
+                cannot_verify.extend(
+                    {"name": name, "vdom": m["vdom"], "reason": _PASSWORD_NOT_COMPARED}
+                    for m in got["scopes"]
+                )
             elif not differing:
                 match.append(name)
             else:
@@ -1556,9 +1579,10 @@ async def check_device_variables(
         return {
             "status": "success",
             "device": device,
-            "ok": not (mismatch or not_mapped or undefined),
+            "ok": not (mismatch or cannot_verify or not_mapped or undefined),
             "match": match,
             "mismatch": mismatch,
+            "cannot_verify": cannot_verify,
             "not_mapped": not_mapped,
             "undefined": undefined,
         }

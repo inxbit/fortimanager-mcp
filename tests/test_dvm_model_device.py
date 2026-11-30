@@ -5,6 +5,7 @@ add_device, connection_status validation in search_devices, and device-name
 validation parity across the bulk device tools.
 """
 
+import json
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -482,6 +483,48 @@ def _var_client(variables: list[dict[str, Any]] = _VARIABLES) -> MagicMock:
     return client
 
 
+#: A made-up password, stored on the device and passed as the expected value.
+_PASSWORD = "Pw-made-up-4821"
+_NOT_COMPARED = "password-type value, not readable through this server, so not compared"
+#: The three spellings of a password-type fmg/variable ``type``.
+_PASSWORD_TYPES = [1, "1", "password"]
+_PASSWORD_TYPE_IDS = ["int-1", "str-1", "password"]
+
+
+def _password_variables(
+    raw_type: Any, scopes: tuple[str, ...], default: str = ""
+) -> list[dict[str, Any]]:
+    """``psk`` is a password-type variable mapped on branch2 in ``scopes``
+    (none: not mapped); ``hostname`` is a plain one that matches."""
+    return [
+        {
+            "name": "psk",
+            "type": raw_type,
+            "value": default,
+            "dynamic_mapping": [
+                {"_scope": [{"name": "branch2", "vdom": vdom}], "value": _PASSWORD}
+                for vdom in scopes
+            ]
+            or None,
+        },
+        {
+            "name": "hostname",
+            "type": 0,
+            "value": "",
+            "dynamic_mapping": [
+                {"_scope": [{"name": "branch2", "vdom": "global"}], "value": "branch2"}
+            ],
+        },
+    ]
+
+
+async def _check(variables: list[dict[str, Any]], expected: dict[str, Any]) -> dict[str, Any]:
+    with patch.object(dvm_tools, "get_fmg_client", return_value=_var_client(variables)):
+        return await dvm_tools.check_device_variables(
+            adom="demo", device="branch2", expected=expected
+        )
+
+
 class TestMetadataVariables:
     @pytest.mark.asyncio
     async def test_list_flattens_mappings_and_redacts_passwords(self) -> None:
@@ -591,6 +634,68 @@ class TestMetadataVariables:
             )
         assert result["status"] == "error"
         client.get_metadata_variables.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("raw_type", _PASSWORD_TYPES, ids=_PASSWORD_TYPE_IDS)
+    async def test_check_does_not_compare_a_password_variable(self, raw_type: Any) -> None:
+        """The value is masked when loaded, so it was compared as the marker
+        and always reported as a mismatch, with the correct value too."""
+        result = await _check(_password_variables(raw_type, ("global", "root")), {"psk": _PASSWORD})
+        assert result["status"] == "success", result
+        assert result["cannot_verify"] == [
+            {"name": "psk", "vdom": "global", "reason": _NOT_COMPARED},
+            {"name": "psk", "vdom": "root", "reason": _NOT_COMPARED},
+        ]
+        assert result["match"] == []
+        assert result["mismatch"] == []
+        # Nothing was compared, so nothing is confirmed.
+        assert result["ok"] is False
+
+    @pytest.mark.asyncio
+    async def test_check_is_not_ok_when_a_password_variable_is_not_compared(self) -> None:
+        result = await _check(
+            _password_variables("password", ("global",)),
+            {"psk": _PASSWORD, "hostname": "branch2"},
+        )
+        assert result["match"] == ["hostname"]
+        assert result["mismatch"] == []
+        assert [e["name"] for e in result["cannot_verify"]] == ["psk"]
+        assert result["ok"] is False
+
+    @pytest.mark.asyncio
+    async def test_check_answers_a_right_and_a_wrong_password_alike(self) -> None:
+        """The result cannot tell a caller whether a guessed value is right."""
+        variables = _password_variables("password", ("global", "root"))
+        right = await _check(variables, {"psk": _PASSWORD})
+        wrong = await _check(variables, {"psk": "Pw-made-up-other"})
+        assert right == wrong
+
+    @pytest.mark.asyncio
+    async def test_check_reports_an_unmapped_password_variable_as_not_mapped(self) -> None:
+        result = await _check(_password_variables("password", ()), {"psk": _PASSWORD})
+        assert result["not_mapped"] == [{"name": "psk", "expected": MASK_VALUE, "default": ""}]
+        assert result["cannot_verify"] == []
+        assert result["ok"] is False
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("raw_type", _PASSWORD_TYPES, ids=_PASSWORD_TYPE_IDS)
+    @pytest.mark.parametrize(
+        ("scopes", "default"),
+        [
+            (("global",), ""),
+            (("global", "root"), ""),
+            ((), ""),
+            ((), "Pw-made-up-default"),
+        ],
+    )
+    async def test_check_never_repeats_a_password_value(
+        self, raw_type: Any, scopes: tuple[str, ...], default: str
+    ) -> None:
+        result = await _check(_password_variables(raw_type, scopes, default), {"psk": _PASSWORD})
+        assert result["status"] == "success", result
+        text = json.dumps(result)
+        assert _PASSWORD not in text
+        assert "Pw-made-up-default" not in text
 
 
 _GUI_BLUEPRINT: dict[str, Any] = {

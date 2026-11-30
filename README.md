@@ -513,7 +513,7 @@ networks:
 | `add_device` | Add a new device to FortiManager |
 | `add_model_device` | Add offline model device; optional `device_blueprint` (saved blueprint name or inline blueprint object; every referenced object is checked to exist first), per-device `meta_variables`, `groups`, patch level via `os_version="7.4.12"`, and model HA clusters via `ha_mode`/`ha_group_name`/`ha_members`. Refused if the name or serial is already in use; a blueprint that enforces a firmware version needs `confirm=True` (`FMG_FIRMWARE_SAFETY`) |
 | `list_metadata_variables` | List an ADOM's metadata variables with their per-device values (password-type values redacted) |
-| `check_device_variables` | Check a device's metadata variables against expected values (match / mismatch / not mapped / undefined) |
+| `check_device_variables` | Check a device's metadata variables against expected values (match / mismatch / cannot verify / not mapped / undefined) |
 | `set_metadata_variable` | Set a device's value for an existing metadata variable, in every scope the device has unless `vdom` is given |
 | `delete_device` | Remove a device from FortiManager |
 | `add_devices_bulk` | Add multiple devices at once |
