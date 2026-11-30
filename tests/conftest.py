@@ -10,8 +10,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
+from pydantic_settings import SettingsConfigDict
 
 from fortimanager_mcp.api.client import FortiManagerClient
+from fortimanager_mcp.utils import config
 from tests.appliance_wire import Wire
 
 # The unit tests walk the full tool registry, which server.py builds at import
@@ -19,6 +21,24 @@ from tests.appliance_wire import Wire
 # change what they see; the dynamic-mode tests set the mode themselves.
 # Settings are created lazily, so this runs before the first get_settings().
 os.environ["FMG_TOOL_MODE"] = "full"
+
+
+class _SettingsWithoutEnvFile(config.Settings):
+    """Settings that read no .env, built as tests/test_settings_env_file.py does."""
+
+    model_config = SettingsConfigDict(env_file=None)
+
+
+@pytest.fixture(autouse=True)
+def _no_env_file(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
+    """The unit tests read no .env. A checkout set up as the README says has
+    one, and its values would reach the settings a test reads; CI has none.
+    A test that needs a .env points Settings at a file of its own."""
+    monkeypatch.setattr(config, "Settings", _SettingsWithoutEnvFile)
+    config.get_settings.cache_clear()
+    yield
+    config.get_settings.cache_clear()
+
 
 # =============================================================================
 # Mock Response Data
