@@ -251,6 +251,82 @@ class TestCreateDeviceDhcpServer:
         assert "error" in result
         mock_fmg_instance.add.assert_not_called()
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"start_ip": "192.0.2.200", "end_ip": "192.0.2.10"},
+            {"netmask": "192.0.2.77"},
+            {"netmask": "0.0.0.255"},
+            {"lease_time": -5},
+        ],
+    )
+    async def test_refuses_a_range_mask_or_lease_that_cannot_be(
+        self,
+        mock_client: FortiManagerClient,
+        mock_fmg_instance: MagicMock,
+        kwargs: dict[str, Any],
+    ) -> None:
+        """An end below the start, a netmask that is not one, a negative
+        lease (#150). The add is mocked to succeed, so only the check can
+        refuse."""
+        mock_fmg_instance.add.return_value = (0, {"id": 2})
+        args: dict[str, Any] = {
+            "device": "FGT-01",
+            "interface": "vlan15",
+            "start_ip": "192.0.2.32",
+            "end_ip": "192.0.2.200",
+            "netmask": "255.255.255.0",
+        }
+        args.update(kwargs)
+        with patch.object(device_config_tools, "get_fmg_client", return_value=mock_client):
+            result = await device_config_tools.create_device_dhcp_server(**args)
+
+        assert result.get("error_code") == "validation_error", result
+        mock_fmg_instance.add.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("kwargs", "sent"),
+        [
+            # One address is a range.
+            (
+                {"start_ip": "192.0.2.50", "end_ip": "192.0.2.50"},
+                {"ip-range": [{"id": 1, "start-ip": "192.0.2.50", "end-ip": "192.0.2.50"}]},
+            ),
+            # 0.0.0.0 is what FortiOS stores for a netmask that is not set.
+            ({"netmask": "0.0.0.0"}, {"netmask": "0.0.0.0"}),
+            ({"netmask": "255.255.255.255"}, {"netmask": "255.255.255.255"}),
+            ({"netmask": "255.255.252.0"}, {"netmask": "255.255.252.0"}),
+            # 0 is an unlimited lease in FortiOS.
+            ({"lease_time": 0}, {"lease-time": 0}),
+            ({"lease_time": 604800}, {"lease-time": 604800}),
+        ],
+    )
+    async def test_sends_a_valid_range_mask_and_lease_as_given(
+        self,
+        mock_client: FortiManagerClient,
+        mock_fmg_instance: MagicMock,
+        kwargs: dict[str, Any],
+        sent: dict[str, Any],
+    ) -> None:
+        mock_fmg_instance.add.return_value = (0, {"id": 2})
+        args: dict[str, Any] = {
+            "device": "FGT-01",
+            "interface": "vlan15",
+            "start_ip": "192.0.2.32",
+            "end_ip": "192.0.2.200",
+            "netmask": "255.255.255.0",
+        }
+        args.update(kwargs)
+        with patch.object(device_config_tools, "get_fmg_client", return_value=mock_client):
+            result = await device_config_tools.create_device_dhcp_server(**args)
+
+        assert result.get("success") is True, result
+        data = mock_fmg_instance.add.call_args.kwargs["data"]
+        for key, value in sent.items():
+            assert data[key] == value
+
 
 class TestUpdateDeviceDhcpServer:
     @pytest.mark.asyncio

@@ -372,6 +372,29 @@ async def list_device_dhcp_servers(
 _DNS_SERVER_SLOTS = 4
 
 
+def _ipv4_int(address: str) -> int:
+    """An address validate_ipv4_address accepted, as an integer.
+
+    Not ipaddress.IPv4Address: it refuses a leading zero in an octet, which
+    validate_ipv4_address lets through.
+    """
+    return int.from_bytes(bytes(int(octet) for octet in address.split(".")), "big")
+
+
+def _validate_netmask(netmask: str) -> str:
+    """An IPv4 netmask: set bits from the left only.
+
+    0.0.0.0, what FortiOS stores for a netmask that is not set, is one. A
+    hostmask such as 0.0.0.255 is not.
+    """
+    netmask = validate_ipv4_address(netmask)
+    inverted = _ipv4_int(netmask) ^ 0xFFFFFFFF
+    # inverted is 2**k - 1 exactly when inverted & (inverted + 1) == 0.
+    if inverted & (inverted + 1):
+        raise ValidationError(f"Invalid netmask '{netmask}'")
+    return netmask
+
+
 @mcp.tool()
 async def create_device_dhcp_server(
     device: str,
@@ -412,7 +435,11 @@ async def create_device_dhcp_server(
         interface = validate_interface_name(interface)
         start_ip = validate_ipv4_address(start_ip)
         end_ip = validate_ipv4_address(end_ip)
-        netmask = validate_ipv4_address(netmask)
+        if _ipv4_int(end_ip) < _ipv4_int(start_ip):
+            raise ValidationError(f"end_ip {end_ip} is below start_ip {start_ip}")
+        netmask = _validate_netmask(netmask)
+        if lease_time is not None and lease_time < 0:
+            raise ValidationError("lease_time cannot be negative")
         data: dict[str, Any] = {
             "interface": interface,
             "ip-range": [{"id": 1, "start-ip": start_ip, "end-ip": end_ip}],
