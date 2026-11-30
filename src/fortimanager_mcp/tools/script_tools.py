@@ -18,6 +18,7 @@ from fortimanager_mcp.utils.validation import (
     Id,
     and_filters,
     coerce_device_name_list,
+    obj_base,
     validate_adom,
     validate_device_name,
     validate_limit,
@@ -142,6 +143,20 @@ async def _check_stored_script_safety(client: Any, adom: str, script: str) -> di
             "error": f"Could not verify script '{script}' content before execution. "
             "Execution blocked by script safety. "
             "Set FMG_SCRIPT_SAFETY=disabled to override.",
+        }
+
+    # On 7.6 and later the read above takes a Global script from the object
+    # database (obj_base), while the run goes to
+    # /dvmdb/adom/global/script/execute. That this run executes the script
+    # just screened is not measured, so it is refused here (#150). Before 7.6,
+    # or when the version could not be read, the read and the run are both
+    # /dvmdb/adom/global paths, as they always were.
+    if obj_base(adom) == "global" and client._uses_new_script_endpoint():
+        return {
+            "error": "Running a script in the Global ADOM on FortiManager 7.6 or later is "
+            "not supported while script safety is on, because the run path was not "
+            "verified against the screened script.",
+            "error_code": "validation_error",
         }
 
     content = ""

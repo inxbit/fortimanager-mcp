@@ -20,8 +20,10 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from fortimanager_mcp.api.client import FortiManagerClient
-from fortimanager_mcp.tools import object_tools
+from fortimanager_mcp.tools import object_tools, script_tools
 from fortimanager_mcp.tools import security_profile_advanced_tools as adv
+from fortimanager_mcp.utils import task_guard
+from fortimanager_mcp.utils.config import get_settings
 
 VERBS = ("get", "add", "set", "update", "delete", "execute")
 
@@ -256,3 +258,146 @@ class TestOtherObjectTables:
         await getattr(mock_client, method)(adom, *args)
 
         assert _sent(mock_fmg_instance) == [(verb, base + tail)]
+
+
+# (tool, arguments besides adom and script)
+SCRIPT_RUN_TOOLS: list[tuple[str, dict[str, Any]]] = [
+    ("execute_script_on_device", {"device": "fw1"}),
+    ("execute_script_on_devices", {"devices": ["fw1", "fw2"]}),
+    ("execute_script_on_device_group", {"group": "branches"}),
+    ("execute_script_on_package", {"package": "default"}),
+]
+
+
+class TestGlobalScriptRunOn76WithTheScreen:
+    """On 7.6 and later the safety screen reads a Global script from
+    ``/pm/config/global/obj/fmg/script/<name>``, but the run goes to
+    ``/dvmdb/adom/global/script/execute``. That this run executes the script
+    that was screened is not measured, so there the run is refused after the
+    screen's read. Before 7.6, with a version that cannot be read, and with
+    the screen off, a Global run sends what main ``1cd12a1`` sends."""
+
+    @pytest.fixture(autouse=True)
+    def _fresh_settings_and_slots(self) -> Any:
+        get_settings.cache_clear()
+        task_guard._reset()
+        yield
+        get_settings.cache_clear()
+        task_guard._reset()
+
+    @staticmethod
+    def _answer_a_clean_script_and_a_task(fmg: MagicMock, version: str) -> None:
+        _answer_everything(fmg)
+        fmg.get.side_effect = lambda url, **_: (
+            (0, {"Version": version})
+            if url == "/sys/status"
+            else (0, {"name": "s1", "type": "cli", "target": 1, "content": "get system status"})
+        )
+        fmg.execute.return_value = (0, {"task": 501})
+
+    @staticmethod
+    def _every_request(fmg: MagicMock) -> list[tuple[str, str]]:
+        """(verb, url) of every request, the version read included."""
+        return [
+            (verb, call.args[0]) for verb in VERBS for call in getattr(fmg, verb).call_args_list
+        ]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("adom", ["global", "Global", "GLOBAL"])
+    @pytest.mark.parametrize(("tool", "kwargs"), SCRIPT_RUN_TOOLS)
+    async def test_on_7_6_with_the_screen_on_the_run_is_refused(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        mock_client: FortiManagerClient,
+        mock_fmg_instance: MagicMock,
+        tool: str,
+        kwargs: dict[str, Any],
+        adom: str,
+    ) -> None:
+        monkeypatch.setenv("FMG_SCRIPT_SAFETY", "strict")
+        self._answer_a_clean_script_and_a_task(mock_fmg_instance, "v7.6.5-build3653")
+
+        with patch.object(script_tools, "get_fmg_client", return_value=mock_client):
+            result = await getattr(script_tools, tool)(adom=adom, script="s1", **kwargs)
+
+        assert result == {
+            "error": "Running a script in the Global ADOM on FortiManager 7.6 or later is "
+            "not supported while script safety is on, because the run path was not "
+            "verified against the screened script.",
+            "error_code": "validation_error",
+        }
+        assert self._every_request(mock_fmg_instance) == [
+            ("get", "/sys/status"),
+            ("get", "/pm/config/global/obj/fmg/script/s1"),
+        ]
+
+    # The expected requests are what main 1cd12a1 sends for the same calls.
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("version", "safety", "expected"),
+        [
+            (
+                "v7.4.3-build2487",
+                "strict",
+                [
+                    ("get", "/sys/status"),
+                    ("get", "/dvmdb/adom/global/script/s1"),
+                    ("execute", "/dvmdb/adom/global/script/execute"),
+                ],
+            ),
+            (
+                "not a version",
+                "strict",
+                [
+                    ("get", "/sys/status"),
+                    ("get", "/dvmdb/adom/global/script/s1"),
+                    ("execute", "/dvmdb/adom/global/script/execute"),
+                ],
+            ),
+            ("v7.4.3-build2487", "disabled", [("execute", "/dvmdb/adom/global/script/execute")]),
+            ("v7.6.5-build3653", "disabled", [("execute", "/dvmdb/adom/global/script/execute")]),
+        ],
+    )
+    @pytest.mark.parametrize(("tool", "kwargs"), SCRIPT_RUN_TOOLS)
+    async def test_elsewhere_a_global_run_is_sent_as_before(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        mock_client: FortiManagerClient,
+        mock_fmg_instance: MagicMock,
+        tool: str,
+        kwargs: dict[str, Any],
+        version: str,
+        safety: str,
+        expected: list[tuple[str, str]],
+    ) -> None:
+        monkeypatch.setenv("FMG_SCRIPT_SAFETY", safety)
+        self._answer_a_clean_script_and_a_task(mock_fmg_instance, version)
+
+        with patch.object(script_tools, "get_fmg_client", return_value=mock_client):
+            result = await getattr(script_tools, tool)(adom="global", script="s1", **kwargs)
+
+        assert result["success"] is True
+        assert self._every_request(mock_fmg_instance) == expected
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("tool", "kwargs"), SCRIPT_RUN_TOOLS)
+    async def test_a_run_in_an_ordinary_adom_is_sent(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        mock_client: FortiManagerClient,
+        mock_fmg_instance: MagicMock,
+        tool: str,
+        kwargs: dict[str, Any],
+    ) -> None:
+        """The control: the same call in ``root`` on 7.6 is screened and run."""
+        monkeypatch.setenv("FMG_SCRIPT_SAFETY", "strict")
+        self._answer_a_clean_script_and_a_task(mock_fmg_instance, "v7.6.5-build3653")
+
+        with patch.object(script_tools, "get_fmg_client", return_value=mock_client):
+            result = await getattr(script_tools, tool)(adom="root", script="s1", **kwargs)
+
+        assert result["success"] is True
+        assert _sent(mock_fmg_instance) == [
+            ("get", "/pm/config/adom/root/obj/fmg/script/s1"),
+            ("execute", "/dvmdb/adom/root/script/execute"),
+        ]
