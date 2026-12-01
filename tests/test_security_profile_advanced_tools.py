@@ -1,5 +1,6 @@
 """Tests for security_profile_advanced_tools module."""
 
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -246,6 +247,99 @@ class TestIpsSensorTools:
         assert data["id"] == 42
         assert data["severity"] == ["critical"]
         assert data["default-action"] == "block"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "criteria",
+        [
+            {"rule": []},
+            {"severity": []},
+            {"rule": [], "severity": ["critical"]},
+            {"rule": ["trojan.generic"], "severity": []},
+        ],
+    )
+    async def test_add_ips_override_refuses_an_empty_rule_or_severity_list(
+        self,
+        mock_client: MagicMock,
+        mock_fmg_instance: MagicMock,
+        criteria: dict[str, list[str]],
+    ) -> None:
+        """An empty list selects nothing; sent, the entry was stored as
+        matching every signature (FortiManager 8.0.2, #150 item 19)."""
+        mock_fmg_instance.add.return_value = (0, {})
+        with patch(
+            "fortimanager_mcp.tools.security_profile_advanced_tools.get_fmg_client",
+            return_value=mock_client,
+        ):
+            result = await spat.add_ips_sensor_signature_override(
+                adom="root", sensor="Custom-IPS", action="pass", **criteria
+            )
+
+        assert result["status"] == "error"
+        assert result["error_code"] == "validation_error"
+        assert "every signature" in result["message"]
+        mock_fmg_instance.add.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_add_ips_override_without_a_criterion_is_sent_with_a_warning(
+        self,
+        mock_client: MagicMock,
+        mock_fmg_instance: MagicMock,
+    ) -> None:
+        """No rule, severity, default_action or default_status: sent as before,
+        and the answer says the entry matches every signature."""
+        mock_fmg_instance.add.return_value = (0, {})
+        with patch(
+            "fortimanager_mcp.tools.security_profile_advanced_tools.get_fmg_client",
+            return_value=mock_client,
+        ):
+            result = await spat.add_ips_sensor_signature_override(
+                adom="root", sensor="Custom-IPS", action="pass"
+            )
+
+        assert result["status"] == "success"
+        assert result["warning"] == (
+            "No rule, severity, default_action or default_status was given, so this "
+            "entry matches every signature: its action 'pass' (status 'enable') "
+            "applies to all of them."
+        )
+        mock_fmg_instance.add.assert_called_once_with(
+            "/pm/config/adom/root/obj/ips/sensor/Custom-IPS/entries",
+            data={"status": "enable", "action": "pass"},
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "criteria",
+        [
+            {"rule": ["trojan.generic"]},
+            {"severity": ["critical"]},
+            {"default_action": "block"},
+            {"default_status": "enable"},
+        ],
+    )
+    async def test_add_ips_override_with_a_criterion_carries_no_warning(
+        self,
+        mock_client: MagicMock,
+        mock_fmg_instance: MagicMock,
+        criteria: dict[str, Any],
+    ) -> None:
+        """Control: an entry with a criterion is sent and answered as before."""
+        mock_fmg_instance.add.return_value = (0, {})
+        with patch(
+            "fortimanager_mcp.tools.security_profile_advanced_tools.get_fmg_client",
+            return_value=mock_client,
+        ):
+            result = await spat.add_ips_sensor_signature_override(
+                adom="root", sensor="Custom-IPS", action="block", **criteria
+            )
+
+        assert result == {
+            "status": "success",
+            "sensor": "Custom-IPS",
+            "message": "Signature override added to IPS sensor Custom-IPS",
+        }
+        mock_fmg_instance.add.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_add_ips_sensor_signature_override_invalid_action(

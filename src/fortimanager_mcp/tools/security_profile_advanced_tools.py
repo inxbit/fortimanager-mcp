@@ -404,11 +404,17 @@ async def add_ips_sensor_signature_override(
     `default_action` / `default_status` to add a broad filter entry
     instead (matches every signature meeting those criteria).
 
+    An entry with none of `rule`, `severity`, `default_action` and
+    `default_status` matches every signature: FortiManager 8.0.2 stores it
+    with every filter set to "all", so its action applies to all of them.
+    It is still sent, and the answer carries a `warning` saying so. An
+    empty `rule` or `severity` list is refused.
+
     Args:
         adom: ADOM name
         sensor: IPS sensor name (must already exist -- see create_ips_sensor)
         rule: Specific signature names to override (optional; omit for a
-            broad filter entry)
+            broad filter entry; an empty list is refused)
         entry_id: Explicit entry ID (0-4294967295). If omitted, FortiManager
             assigns the next available ID.
         status: Status of the entry ("disable", "enable", or "default";
@@ -418,7 +424,8 @@ async def add_ips_sensor_signature_override(
         log: Enable/disable logging for this entry ("enable" or "disable")
         log_packet: Enable/disable packet logging for this entry
             ("enable" or "disable")
-        severity: Signature severities to match (e.g. ["critical", "high"])
+        severity: Signature severities to match (e.g. ["critical", "high"];
+            an empty list is refused)
         default_action: Broad-filter action filter ("block", "pass", or "all")
         default_status: Broad-filter status filter ("disable", "enable", or
             "all")
@@ -428,6 +435,8 @@ async def add_ips_sensor_signature_override(
             - status: "success" or "error"
             - sensor: Sensor name
             - message: Status or error message
+            - warning: Present when the entry has no criterion and so
+              matches every signature
 
     Example:
         >>> # Override a specific signature to block+log
@@ -469,6 +478,15 @@ async def add_ips_sensor_signature_override(
             )
         if entry_id is not None and not (0 <= entry_id <= 4294967295):
             raise ValidationError(f"entry_id must be 0-4294967295, got {entry_id}")
+        # An empty list was dropped, and an entry with no criterion is stored
+        # with every filter set to "all" (measured on FortiManager 8.0.2).
+        for field, value in (("rule", rule), ("severity", severity)):
+            if value is not None and not value:
+                raise ValidationError(
+                    f"{field} is an empty list, which selects nothing: FortiManager "
+                    f"would store the entry as matching every signature. Give at "
+                    f"least one value, or omit {field}."
+                )
         client = _get_client()
 
         entry: dict[str, Any] = {
@@ -492,11 +510,18 @@ async def add_ips_sensor_signature_override(
 
         await client.add_ips_sensor_entry(adom, sensor, entry)
 
-        return {
+        response: dict[str, Any] = {
             "status": "success",
             "sensor": sensor,
             "message": f"Signature override added to IPS sensor {sensor}",
         }
+        if not rule and not severity and default_action is None and default_status is None:
+            response["warning"] = (
+                "No rule, severity, default_action or default_status was given, so this "
+                f"entry matches every signature: its action '{action}' (status '{status}') "
+                "applies to all of them."
+            )
+        return response
     except Exception as e:
         logger.error(f"Failed to add signature override to IPS sensor {sensor}: {e}")
         msg, code = client_safe_error(e)
