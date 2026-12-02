@@ -402,16 +402,47 @@ async def clone_package(
         return {"status": "error", "message": msg, "error_code": code}
 
 
+def _package_targets(package: Any) -> list[dict[str, str]] | None:
+    """A package's ``scope member`` as read, or None if it cannot be read.
+
+    A package without the key has no targets. Each entry is rebuilt from its
+    ``name`` and, for a device, its ``vdom`` (a device group has none), so
+    nothing else a read carries is written back.
+    """
+    if not isinstance(package, dict):
+        return None
+    members = package.get("scope member", [])
+    if not isinstance(members, list):
+        return None
+    targets: list[dict[str, str]] = []
+    for member in members:
+        if not isinstance(member, dict) or not isinstance(member.get("name"), str):
+            return None
+        if "vdom" not in member:
+            targets.append({"name": member["name"]})
+        elif isinstance(member["vdom"], str):
+            targets.append({"name": member["name"], "vdom": member["vdom"]})
+        else:
+            return None
+    return targets
+
+
 @mcp.tool()
 async def assign_package(
     adom: str,
     package: str,
     devices: list[dict[str, str]],
 ) -> dict[str, Any]:
-    """Assign a policy package to devices.
+    """Add devices to a policy package's installation targets.
 
-    Associates a policy package with specific devices/VDOMs.
-    The package can then be installed to these devices.
+    The package can then be installed to these devices. FortiManager
+    replaces a package's whole ``scope member`` list on an update (measured
+    on FortiManager 8.0.2), so the current list is read first and the union
+    is written: targets already assigned stay, device groups included, and
+    a target already present is not added twice. When every requested
+    target is already assigned, nothing is written. If the read fails,
+    nothing is written and the error is returned. A change made to the list
+    by someone else between the read and the write is not seen.
 
     Args:
         adom: ADOM name
@@ -422,6 +453,8 @@ async def assign_package(
         dict: Assignment result with keys:
             - status: "success" or "error"
             - message: Status or error message
+            - added: the targets this call added
+            - targets: the package's whole target list after the call
 
     Example:
         >>> result = await assign_package(
@@ -437,11 +470,46 @@ async def assign_package(
         adom = validate_adom(adom)
         package = validate_package_name(package)
         client = _get_client()
-        await client.assign_package(adom, package, devices)
+        unread = f"Could not read the current targets of package {package}, so nothing was assigned"
+        try:
+            targets = _package_targets(await client.get_package(adom, package))
+        except Exception as e:
+            logger.error(f"Failed to read package {package}: {e}")
+            msg, code = client_safe_error(e)
+            return {"status": "error", "message": f"{unread}: {msg}", "error_code": code}
+        if targets is None:
+            return {
+                "status": "error",
+                "message": f"{unread}: its scope member is not a list of named entries",
+                "error_code": "api_error",
+            }
+
+        present: set[tuple[str | None, str | None]] = {
+            (target["name"], target.get("vdom")) for target in targets
+        }
+        added: list[dict[str, str]] = []
+        for device in devices:
+            key = (device.get("name"), device.get("vdom"))
+            if key not in present:
+                present.add(key)
+                added.append(device)
+        targets += added
+        if not added:
+            return {
+                "status": "success",
+                "message": f"Package {package}: every requested target is already assigned, "
+                "nothing was written",
+                "added": [],
+                "targets": targets,
+            }
+
+        await client.assign_package(adom, package, targets)
 
         return {
             "status": "success",
-            "message": f"Package {package} assigned to {len(devices)} device(s)",
+            "message": f"Package {package}: {len(added)} target(s) added, {len(targets)} in total",
+            "added": added,
+            "targets": targets,
         }
     except Exception as e:
         logger.error(f"Failed to assign package {package}: {e}")

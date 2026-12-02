@@ -1860,6 +1860,9 @@ class FortiManagerClient:
     ) -> dict[str, Any]:
         """Assign package to devices.
 
+        The update replaces the package's whole ``scope member`` list
+        (measured on FortiManager 8.0.2): ``scope`` is the full list.
+
         FNDN: UPDATE /pm/pkg/adom/{adom}/{pkg}
         """
         return await self.update(f"/pm/pkg/adom/{adom}/{pkg}", **{"scope member": scope})
