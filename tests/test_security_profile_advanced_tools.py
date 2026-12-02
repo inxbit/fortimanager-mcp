@@ -254,18 +254,18 @@ class TestIpsSensorTools:
         [
             {"rule": []},
             {"severity": []},
-            {"rule": [], "severity": ["critical"]},
-            {"rule": ["trojan.generic"], "severity": []},
+            {"rule": [], "severity": []},
         ],
     )
-    async def test_add_ips_override_refuses_an_empty_rule_or_severity_list(
+    async def test_add_ips_override_refuses_an_empty_list_that_leaves_no_criterion(
         self,
         mock_client: MagicMock,
         mock_fmg_instance: MagicMock,
         criteria: dict[str, list[str]],
     ) -> None:
-        """An empty list selects nothing; sent, the entry was stored as
-        matching every signature (FortiManager 8.0.2, #150 item 19)."""
+        """An empty list selects nothing; sent with no other criterion, the
+        entry was stored as matching every signature (FortiManager 8.0.2,
+        #150 item 19)."""
         mock_fmg_instance.add.return_value = (0, {})
         with patch(
             "fortimanager_mcp.tools.security_profile_advanced_tools.get_fmg_client",
@@ -279,6 +279,44 @@ class TestIpsSensorTools:
         assert result["error_code"] == "validation_error"
         assert "every signature" in result["message"]
         mock_fmg_instance.add.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("criteria", "sent"),
+        [
+            ({"rule": [], "severity": ["critical"]}, {"severity": ["critical"]}),
+            ({"rule": ["trojan.generic"], "severity": []}, {"rule": ["trojan.generic"]}),
+            ({"rule": [], "default_action": "block"}, {"default-action": "block"}),
+            ({"severity": [], "default_status": "enable"}, {"default-status": "enable"}),
+        ],
+    )
+    async def test_add_ips_override_sends_an_empty_list_beside_a_criterion_as_main(
+        self,
+        mock_client: MagicMock,
+        mock_fmg_instance: MagicMock,
+        criteria: dict[str, Any],
+        sent: dict[str, Any],
+    ) -> None:
+        """Control: an empty list beside a real criterion is dropped and the
+        entry sent and answered as on main, with no warning."""
+        mock_fmg_instance.add.return_value = (0, {})
+        with patch(
+            "fortimanager_mcp.tools.security_profile_advanced_tools.get_fmg_client",
+            return_value=mock_client,
+        ):
+            result = await spat.add_ips_sensor_signature_override(
+                adom="root", sensor="Custom-IPS", action="block", **criteria
+            )
+
+        assert result == {
+            "status": "success",
+            "sensor": "Custom-IPS",
+            "message": "Signature override added to IPS sensor Custom-IPS",
+        }
+        mock_fmg_instance.add.assert_called_once_with(
+            "/pm/config/adom/root/obj/ips/sensor/Custom-IPS/entries",
+            data={"status": "enable", "action": "block", **sent},
+        )
 
     @pytest.mark.asyncio
     async def test_add_ips_override_without_a_criterion_is_sent_with_a_warning(

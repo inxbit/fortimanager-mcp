@@ -408,13 +408,15 @@ async def add_ips_sensor_signature_override(
     `default_status` matches every signature: FortiManager 8.0.2 stores it
     with every filter set to "all", so its action applies to all of them.
     It is still sent, and the answer carries a `warning` saying so. An
-    empty `rule` or `severity` list is refused.
+    empty `rule` or `severity` list that leaves no criterion is refused; one
+    beside a real criterion is dropped and the entry sent as before.
 
     Args:
         adom: ADOM name
         sensor: IPS sensor name (must already exist -- see create_ips_sensor)
         rule: Specific signature names to override (optional; omit for a
-            broad filter entry; an empty list is refused)
+            broad filter entry; an empty list that leaves no criterion is
+            refused)
         entry_id: Explicit entry ID (0-4294967295). If omitted, FortiManager
             assigns the next available ID.
         status: Status of the entry ("disable", "enable", or "default";
@@ -425,7 +427,7 @@ async def add_ips_sensor_signature_override(
         log_packet: Enable/disable packet logging for this entry
             ("enable" or "disable")
         severity: Signature severities to match (e.g. ["critical", "high"];
-            an empty list is refused)
+            an empty list that leaves no criterion is refused)
         default_action: Broad-filter action filter ("block", "pass", or "all")
         default_status: Broad-filter status filter ("disable", "enable", or
             "all")
@@ -478,14 +480,18 @@ async def add_ips_sensor_signature_override(
             )
         if entry_id is not None and not (0 <= entry_id <= 4294967295):
             raise ValidationError(f"entry_id must be 0-4294967295, got {entry_id}")
-        # An empty list was dropped, and an entry with no criterion is stored
-        # with every filter set to "all" (measured on FortiManager 8.0.2).
+        # An empty list is dropped, and an entry with no criterion is stored
+        # with every filter set to "all" (measured on FortiManager 8.0.2). An
+        # empty list beside a real criterion is sent as before.
+        has_criterion = bool(
+            rule or severity or default_action is not None or default_status is not None
+        )
         for field, value in (("rule", rule), ("severity", severity)):
-            if value is not None and not value:
+            if value is not None and not value and not has_criterion:
                 raise ValidationError(
-                    f"{field} is an empty list, which selects nothing: FortiManager "
-                    f"would store the entry as matching every signature. Give at "
-                    f"least one value, or omit {field}."
+                    f"{field} is an empty list and no other criterion is given: "
+                    f"FortiManager would store the entry as matching every signature. "
+                    f"Give at least one value, or omit {field}."
                 )
         client = _get_client()
 
@@ -515,7 +521,7 @@ async def add_ips_sensor_signature_override(
             "sensor": sensor,
             "message": f"Signature override added to IPS sensor {sensor}",
         }
-        if not rule and not severity and default_action is None and default_status is None:
+        if not has_criterion:
             response["warning"] = (
                 "No rule, severity, default_action or default_status was given, so this "
                 f"entry matches every signature: its action '{action}' (status '{status}') "
