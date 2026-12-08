@@ -541,10 +541,11 @@ class FortiManagerClient:
 
         FMG 7.6+: /pm/config/adom/{adom}/obj/fmg/script
         FMG 7.0-7.4: /dvmdb/adom/{adom}/script
+        Global: /pm/config/global/obj/fmg/script and /dvmdb/global/script
         """
         if self._uses_new_script_endpoint():
             return f"/pm/config/{obj_base(adom)}/obj/fmg/script"
-        return f"/dvmdb/adom/{adom}/script"
+        return f"/dvmdb/{obj_base(adom)}/script"
 
     def _uses_new_script_endpoint(self) -> bool:
         """Whether the FMG 7.6+ /pm/config script endpoint is in use.
@@ -2893,6 +2894,7 @@ class FortiManagerClient:
         """Execute a CLI script.
 
         FNDN: EXEC /dvmdb/adom/{adom}/script/execute
+        (Global: /dvmdb/global/script/execute)
 
         Args:
             adom: ADOM name
@@ -2913,7 +2915,7 @@ class FortiManagerClient:
         if package:
             data["package"] = package
 
-        return await self.execute(f"/dvmdb/adom/{adom}/script/execute", **data)
+        return await self.execute(f"/dvmdb/{obj_base(adom)}/script/execute", **data)
 
     async def get_script_log_latest(
         self,
