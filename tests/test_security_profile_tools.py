@@ -656,9 +656,9 @@ class TestGlobalAdomUrlShape:
     "global".
 
     ``object_usage_tools._obj_path`` records the live evidence:
-    ``/pm/config/global/obj/firewall/address`` returns objects while
-    ``/pm/config/adom/global/obj/firewall/address`` is refused with
-    "Invalid url". PR #74 fixed that shape there; these four profile URL
+    ``/pm/config/global/obj/firewall/address`` answers while
+    ``/pm/config/adom/global/obj/firewall/address`` is refused with -11
+    (8.0.2). PR #74 fixed that shape there; these four profile URL
     templates hardcode ``adom/{adom}`` and never got the branch (#82).
 
     The live evidence is for ``firewall/address``. These paths share the

@@ -383,10 +383,10 @@ class TestFindDuplicateObjects:
 class TestGlobalAdomObjectPath:
     """The Global ADOM has its own branch of the object tree.
 
-    Live-verified against a lab FortiManager while closing upstream #71:
-    /pm/config/global/obj/firewall/address returns objects, while
-    /pm/config/adom/global/obj/firewall/address is refused with
-    "Invalid url". find_duplicate_objects built the second form, so it
+    Measured read-only on FortiManager 8.0.2:
+    /pm/config/global/obj/firewall/address answers, while
+    /pm/config/adom/global/obj/firewall/address is refused with -11.
+    find_duplicate_objects built the second form, so it
     could never have worked against Global.
     """
 
