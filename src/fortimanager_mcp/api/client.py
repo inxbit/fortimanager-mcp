@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from pyFMG.fortimgr import FMGBaseException, FMGResponseNotFormedCorrect, FortiManager
+from pyFMG.fortimgr import FMGResponseNotFormedCorrect, FortiManager
 from requests import Response
 from requests.exceptions import ConnectTimeout as RequestsConnectTimeout
 from urllib3.exceptions import ConnectTimeoutError, MaxRetryError
@@ -339,11 +339,9 @@ class FortiManagerClient:
 
             try:
                 code, _ = await self._run_fmg_call(self._fmg.login)
-            except Exception as e:
+            except FMGResponseNotFormedCorrect as e:
                 # pyfmg found no status in the reply to the login. Its text
                 # names a Python KeyError, not anything FortiManager said.
-                if not self._reply_without_status(e):
-                    raise
                 raise ConnectionError("the reply to the login carried no status") from e
 
             if code != 0:
@@ -356,15 +354,7 @@ class FortiManagerClient:
             # nothing actually works. Probe once here so both reflect reality.
             # Session (username/password) auth already round-trips in login().
             if self.api_token:
-                try:
-                    vcode, vresp = await self._run_fmg_call(self._fmg.get, "/sys/status")
-                except Exception as e:
-                    if not self._reply_without_status(e):
-                        raise
-                    raise ConnectionError(
-                        "FortiManager token verification failed: the reply was not "
-                        f"FortiManager's {self._NO_RESULT_STATUS}"
-                    ) from e
+                vcode, vresp = await self._run_fmg_call(self._fmg.get, "/sys/status")
                 if vcode != 0:
                     if isinstance(vresp, Response):
                         # pyfmg's code for a body that is not JSON, with the
@@ -812,34 +802,6 @@ class FortiManagerClient:
         # inside the except block, so the timeout survives only as __context__.
         return isinstance(exc, OSError) or isinstance(exc.__context__, OSError)
 
-    #: Why a reply pyfmg could not read a result status from is not
-    #: FortiManager's answer (``_reply_without_status``).
-    _NO_RESULT_STATUS = "JSON-RPC answer (its body is JSON without a result status)"
-
-    @staticmethod
-    def _reply_without_status(exc: Exception) -> bool:
-        """Whether pyfmg raised ``exc`` reading a reply that is JSON but holds
-        no result status, as a gateway's own body does (``{"message": ...}``,
-        ``[]``, ``null``).
-
-        pyfmg raises FMGResponseNotFormedCorrect for a missing key or an empty
-        result list, and a plain FMGBaseException over a TypeError for a body
-        that is not an object. That class also wraps a read timeout (over an
-        OSError) and a request it cannot encode (over a TypeError of its own
-        json.dumps), so the TypeError must come from its reply handler.
-        """
-        if isinstance(exc, FMGResponseNotFormedCorrect):
-            return True
-        cause = exc.__context__
-        if type(exc) is not FMGBaseException or not isinstance(cause, TypeError):
-            return False
-        frame = cause.__traceback__
-        while frame is not None:
-            if frame.tb_frame.f_code.co_name == "_handle_response":
-                return True
-            frame = frame.tb_next
-        return False
-
     def _note_reachability(self, exc: Exception) -> None:
         """Update ``is_reachable`` from a failed request."""
         if self._is_unreachable_error(exc) or getattr(exc, "code", None) == self._NOT_JSON_CODE:
@@ -984,18 +946,7 @@ class FortiManagerClient:
         async def _factory() -> Any:
             fmg = self._ensure_connected()
             method = getattr(fmg, verb)
-            try:
-                code, response = await self._run_fmg_call(method, url, **kwargs)
-            except Exception as e:
-                if not self._reply_without_status(e):
-                    raise
-                # Not FortiManager's answer, as a body that is not JSON is not
-                # (_NOT_JSON_CODE): FortiManager is marked unreachable.
-                raise parse_fmg_error(
-                    self._NOT_JSON_CODE,
-                    f"The reply was not FortiManager's {self._NO_RESULT_STATUS}",
-                    f"{verb.upper()} {url}",
-                ) from e
+            code, response = await self._run_fmg_call(method, url, **kwargs)
             return self._handle_response(code, response, f"{verb.upper()} {url}")
 
         return await self._execute_resilient(_factory, verb=verb, read_only=read_only)
