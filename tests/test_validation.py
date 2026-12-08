@@ -1556,8 +1556,10 @@ class TestInstallScope:
         """Read as validate_install_on reads it (#150)."""
         assert validate_install_scope([{"name": f" {group} "}]) == [{"name": group}]
 
-    def test_a_name_with_a_vdom_suffix_still_passes(self):
-        assert validate_install_scope([{"name": "branch1[root]"}]) == [{"name": "branch1[root]"}]
+    def test_a_name_with_a_vdom_suffix_is_refused(self):
+        """Also without "vdom", as #152 refuses it: the VDOM goes in "vdom"."""
+        with pytest.raises(ValidationError, match=r"carries a \[vdom\] suffix"):
+            validate_install_scope([{"name": "branch1[root]"}])
 
 
 class TestInstallOn:

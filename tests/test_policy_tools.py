@@ -888,21 +888,24 @@ class TestPackageTools:
         )
 
     @pytest.mark.asyncio
-    async def test_assign_package_still_sends_a_name_with_a_vdom_suffix(
+    async def test_assign_package_refuses_a_name_with_a_vdom_suffix(
         self, mock_client: MagicMock, mock_fmg_instance: MagicMock
     ) -> None:
-        """Control: sent on main, and what FortiManager does with it in a
-        scope member was not measured, so it is not refused."""
+        """The install scopes refuse the [vdom] suffix since #152: the VDOM
+        goes in "vdom"."""
         mock_fmg_instance.update.return_value = (0, {})
         with patch("fortimanager_mcp.tools.policy_tools.get_fmg_client", return_value=mock_client):
             result = await policy_tools.assign_package(
                 adom="root", package="default", devices=[{"name": "fw1[root]"}]
             )
 
-        assert result["status"] == "success"
-        mock_fmg_instance.update.assert_called_once_with(
-            "/pm/pkg/adom/root/default", **{"scope member": [{"name": "fw1[root]"}]}
-        )
+        assert result == {
+            "status": "error",
+            "message": "devices[0] name 'fw1[root]' carries a [vdom] suffix. "
+            "Pass the device name alone and the VDOM as 'vdom'.",
+            "error_code": "validation_error",
+        }
+        mock_fmg_instance.update.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_assign_package_sends_what_was_checked(
