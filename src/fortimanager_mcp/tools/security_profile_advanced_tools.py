@@ -388,6 +388,7 @@ async def add_ips_sensor_signature_override(
     severity: list[str] | None = None,
     default_action: str | None = None,
     default_status: str | None = None,
+    confirm: bool = False,
 ) -> dict[str, Any]:
     """Add a signature filter/override entry to an IPS sensor.
 
@@ -404,12 +405,15 @@ async def add_ips_sensor_signature_override(
     `default_action` / `default_status` to add a broad filter entry
     instead (matches every signature meeting those criteria).
 
-    An entry with none of `rule`, `severity`, `default_action` and
-    `default_status` matches every signature: FortiManager 8.0.2 stores it
-    with every filter set to "all", so its action applies to all of them.
-    It is still sent, and the answer carries a `warning` saying so. An
-    empty `rule` or `severity` list that leaves no criterion is refused; one
-    beside a real criterion is dropped and the entry sent as before.
+    An entry with no `rule`, and no `severity`, `default_action` or
+    `default_status` other than "all", matches every signature:
+    FortiManager 8.0.2 stores it with every filter set to "all", so its
+    action applies to all of them. Such an entry is refused unless confirm
+    is set: nothing is written, and the error says why. With it, the entry
+    is sent and the answer carries a `warning` saying so. An empty `rule`
+    or `severity` list that leaves no criterion is refused, confirm or
+    not; one beside a real criterion is dropped and the entry sent as
+    before.
 
     Args:
         adom: ADOM name
@@ -431,6 +435,9 @@ async def add_ips_sensor_signature_override(
         default_action: Broad-filter action filter ("block", "pass", or "all")
         default_status: Broad-filter status filter ("disable", "enable", or
             "all")
+        confirm: Also add an entry with no criterion, which matches every
+            signature, so its action applies to all of them. Changes
+            nothing for an entry with a criterion. Default False.
 
     Returns:
         dict: Add result with keys:
@@ -438,7 +445,7 @@ async def add_ips_sensor_signature_override(
             - sensor: Sensor name
             - message: Status or error message
             - warning: Present when the entry has no criterion and so
-              matches every signature
+              matches every signature (only with confirm)
 
     Example:
         >>> # Override a specific signature to block+log
@@ -481,18 +488,37 @@ async def add_ips_sensor_signature_override(
         if entry_id is not None and not (0 <= entry_id <= 4294967295):
             raise ValidationError(f"entry_id must be 0-4294967295, got {entry_id}")
         # An empty list is dropped, and an entry with no criterion is stored
-        # with every filter set to "all" (measured on FortiManager 8.0.2). An
-        # empty list beside a real criterion is sent as before.
+        # with every filter set to "all" (measured on FortiManager 8.0.2), so
+        # it matches every signature. "all" given as a value narrows nothing
+        # either. An empty list beside a real criterion is sent as before.
         has_criterion = bool(
-            rule or severity or default_action is not None or default_status is not None
+            rule
+            or (severity and "all" not in {str(s).strip().lower() for s in severity})
+            or default_action not in (None, "all")
+            or default_status not in (None, "all")
         )
+        # Refused even with confirm: an empty list is more likely a list that
+        # came out empty than a wish to match every signature.
         for field, value in (("rule", rule), ("severity", severity)):
             if value is not None and not value and not has_criterion:
                 raise ValidationError(
                     f"{field} is an empty list and no other criterion is given: "
                     f"FortiManager would store the entry as matching every signature. "
-                    f"Give at least one value, or omit {field}."
+                    f"Give at least one value. To add an entry that matches every "
+                    f"signature, omit {field} and pass confirm=True."
                 )
+        # Refused unless asked for, as a tunnel radio is in
+        # assign_vap_to_wtp_profile: a warning in a result is too easy to miss.
+        no_criterion = (
+            "This entry has no rule, and no severity, default_action or default_status "
+            "other than 'all', so it matches every signature"
+        )
+        if not has_criterion and not confirm:
+            raise ValidationError(
+                f"{no_criterion}: its action '{action}' (status '{status}') would apply "
+                "to all of them. Nothing was changed. Give a criterion, or pass "
+                "confirm=True to add it."
+            )
         client = _get_client()
 
         entry: dict[str, Any] = {
@@ -523,8 +549,7 @@ async def add_ips_sensor_signature_override(
         }
         if not has_criterion:
             response["warning"] = (
-                "No rule, severity, default_action or default_status was given, so this "
-                f"entry matches every signature: its action '{action}' (status '{status}') "
+                f"{no_criterion}, as asked: its action '{action}' (status '{status}') "
                 "applies to all of them."
             )
         return response

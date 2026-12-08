@@ -249,35 +249,45 @@ class TestIpsSensorTools:
         assert data["default-action"] == "block"
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("confirm", [False, True])
     @pytest.mark.parametrize(
-        "criteria",
+        ("criteria", "field"),
         [
-            {"rule": []},
-            {"severity": []},
-            {"rule": [], "severity": []},
+            ({"rule": []}, "rule"),
+            ({"severity": []}, "severity"),
+            ({"rule": [], "severity": []}, "rule"),
+            ({"rule": [], "default_action": "all"}, "rule"),
         ],
     )
     async def test_add_ips_override_refuses_an_empty_list_that_leaves_no_criterion(
         self,
         mock_client: MagicMock,
         mock_fmg_instance: MagicMock,
-        criteria: dict[str, list[str]],
+        criteria: dict[str, Any],
+        field: str,
+        confirm: bool,
     ) -> None:
         """An empty list selects nothing; sent with no other criterion, the
         entry was stored as matching every signature (FortiManager 8.0.2,
-        #150 item 19)."""
+        #150 item 19). Refused with confirm=True too: an empty list is more
+        likely a list that came out empty than a wish to match everything."""
         mock_fmg_instance.add.return_value = (0, {})
         with patch(
             "fortimanager_mcp.tools.security_profile_advanced_tools.get_fmg_client",
             return_value=mock_client,
         ):
             result = await spat.add_ips_sensor_signature_override(
-                adom="root", sensor="Custom-IPS", action="pass", **criteria
+                adom="root", sensor="Custom-IPS", action="pass", confirm=confirm, **criteria
             )
 
-        assert result["status"] == "error"
-        assert result["error_code"] == "validation_error"
-        assert "every signature" in result["message"]
+        assert result == {
+            "status": "error",
+            "message": f"{field} is an empty list and no other criterion is given: "
+            "FortiManager would store the entry as matching every signature. Give at "
+            f"least one value. To add an entry that matches every signature, omit "
+            f"{field} and pass confirm=True.",
+            "error_code": "validation_error",
+        }
         mock_fmg_instance.add.assert_not_called()
 
     @pytest.mark.asyncio
@@ -319,34 +329,87 @@ class TestIpsSensorTools:
         )
 
     @pytest.mark.asyncio
-    async def test_add_ips_override_without_a_criterion_is_sent_with_a_warning(
+    @pytest.mark.parametrize(
+        "criteria",
+        [
+            {},
+            {"default_action": "all"},
+            {"default_status": "all"},
+            {"severity": ["all"]},
+            {"severity": ["critical", "all"], "default_action": "all"},
+        ],
+    )
+    async def test_add_ips_override_without_a_criterion_is_refused_without_confirm(
         self,
         mock_client: MagicMock,
         mock_fmg_instance: MagicMock,
+        criteria: dict[str, Any],
     ) -> None:
-        """No rule, severity, default_action or default_status: sent as before,
-        and the answer says the entry matches every signature."""
+        """No rule, and no severity, default_action or default_status other
+        than "all": the entry matches every signature (FortiManager 8.0.2
+        stores it with every filter set to "all"), so it is refused unless
+        confirm=True, as a tunnel radio is in assign_vap_to_wtp_profile."""
         mock_fmg_instance.add.return_value = (0, {})
         with patch(
             "fortimanager_mcp.tools.security_profile_advanced_tools.get_fmg_client",
             return_value=mock_client,
         ):
             result = await spat.add_ips_sensor_signature_override(
-                adom="root", sensor="Custom-IPS", action="pass"
+                adom="root", sensor="Custom-IPS", action="pass", **criteria
             )
 
-        assert result["status"] == "success"
-        assert result["warning"] == (
-            "No rule, severity, default_action or default_status was given, so this "
-            "entry matches every signature: its action 'pass' (status 'enable') "
-            "applies to all of them."
-        )
+        assert result == {
+            "status": "error",
+            "message": "This entry has no rule, and no severity, default_action or "
+            "default_status other than 'all', so it matches every signature: its action "
+            "'pass' (status 'enable') would apply to all of them. Nothing was changed. "
+            "Give a criterion, or pass confirm=True to add it.",
+            "error_code": "validation_error",
+        }
+        mock_fmg_instance.add.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("criteria", "sent"),
+        [
+            ({}, {}),
+            ({"default_action": "all"}, {"default-action": "all"}),
+            ({"severity": ["all"]}, {"severity": ["all"]}),
+        ],
+    )
+    async def test_add_ips_override_without_a_criterion_is_sent_with_confirm(
+        self,
+        mock_client: MagicMock,
+        mock_fmg_instance: MagicMock,
+        criteria: dict[str, Any],
+        sent: dict[str, Any],
+    ) -> None:
+        """With confirm=True it is sent as given, and the answer still says
+        that the entry matches every signature."""
+        mock_fmg_instance.add.return_value = (0, {})
+        with patch(
+            "fortimanager_mcp.tools.security_profile_advanced_tools.get_fmg_client",
+            return_value=mock_client,
+        ):
+            result = await spat.add_ips_sensor_signature_override(
+                adom="root", sensor="Custom-IPS", action="pass", confirm=True, **criteria
+            )
+
+        assert result == {
+            "status": "success",
+            "sensor": "Custom-IPS",
+            "message": "Signature override added to IPS sensor Custom-IPS",
+            "warning": "This entry has no rule, and no severity, default_action or "
+            "default_status other than 'all', so it matches every signature, as asked: "
+            "its action 'pass' (status 'enable') applies to all of them.",
+        }
         mock_fmg_instance.add.assert_called_once_with(
             "/pm/config/adom/root/obj/ips/sensor/Custom-IPS/entries",
-            data={"status": "enable", "action": "pass"},
+            data={"status": "enable", "action": "pass", **sent},
         )
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("confirm", [False, True])
     @pytest.mark.parametrize(
         "criteria",
         [
@@ -354,6 +417,7 @@ class TestIpsSensorTools:
             {"severity": ["critical"]},
             {"default_action": "block"},
             {"default_status": "enable"},
+            {"severity": ["critical"], "default_action": "all"},
         ],
     )
     async def test_add_ips_override_with_a_criterion_carries_no_warning(
@@ -361,15 +425,17 @@ class TestIpsSensorTools:
         mock_client: MagicMock,
         mock_fmg_instance: MagicMock,
         criteria: dict[str, Any],
+        confirm: bool,
     ) -> None:
-        """Control: an entry with a criterion is sent and answered as before."""
+        """Control: an entry with a criterion is sent and answered as before,
+        and confirm changes nothing for it."""
         mock_fmg_instance.add.return_value = (0, {})
         with patch(
             "fortimanager_mcp.tools.security_profile_advanced_tools.get_fmg_client",
             return_value=mock_client,
         ):
             result = await spat.add_ips_sensor_signature_override(
-                adom="root", sensor="Custom-IPS", action="block", **criteria
+                adom="root", sensor="Custom-IPS", action="block", confirm=confirm, **criteria
             )
 
         assert result == {
