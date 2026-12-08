@@ -2925,10 +2925,16 @@ class FortiManagerClient:
         """Get latest script execution log, or None when there is none.
 
         FNDN: GET /dvmdb/adom/{adom}/script/log/latest[/device/{device}]
+        (Global without a device: /dvmdb/global/script/log/latest)
+
+        FortiManager's API metadata gives the three log reads without a
+        device a Global form and the three with a device none, so only the
+        former use obj_base. A Global read with a device is not checked.
         """
-        url = f"/dvmdb/adom/{adom}/script/log/latest"
         if device:
-            url += f"/device/{device}"
+            url = f"/dvmdb/adom/{adom}/script/log/latest/device/{device}"
+        else:
+            url = f"/dvmdb/{obj_base(adom)}/script/log/latest"
         result: dict[str, Any] = await self.get(url)
         return None if _is_bare_envelope(result) else result
 
@@ -2940,10 +2946,13 @@ class FortiManagerClient:
         """Get script execution log summary.
 
         FNDN: GET /dvmdb/adom/{adom}/script/log/summary[/device/{device}]
+        (Global without a device: /dvmdb/global/script/log/summary, see
+        :meth:`get_script_log_latest`)
         """
-        url = f"/dvmdb/adom/{adom}/script/log/summary"
         if device:
-            url += f"/device/{device}"
+            url = f"/dvmdb/adom/{adom}/script/log/summary/device/{device}"
+        else:
+            url = f"/dvmdb/{obj_base(adom)}/script/log/summary"
         result = await self.get(url)
         if _is_bare_envelope(result):
             return []
@@ -2958,11 +2967,13 @@ class FortiManagerClient:
         """Get specific script execution output.
 
         FNDN: GET /dvmdb/adom/{adom}/script/log/output/[device/{device}/]logid/{log_id}
+        (Global without a device: /dvmdb/global/script/log/output/logid/{log_id},
+        see :meth:`get_script_log_latest`)
         """
         if device:
             url = f"/dvmdb/adom/{adom}/script/log/output/device/{device}/logid/{log_id}"
         else:
-            url = f"/dvmdb/adom/{adom}/script/log/output/logid/{log_id}"
+            url = f"/dvmdb/{obj_base(adom)}/script/log/output/logid/{log_id}"
         return await self.get(url)
 
     # =========================================================================

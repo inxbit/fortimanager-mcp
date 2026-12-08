@@ -393,6 +393,66 @@ class TestScriptPaths:
 
         assert _sent(mock_fmg_instance) == [(verb, base + tail)]
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("adom", "base"), DVMDB_BASES)
+    @pytest.mark.parametrize(
+        ("tool", "kwargs", "tail"),
+        [
+            ("get_script_log_latest", {}, "script/log/latest"),
+            ("get_script_log_summary", {}, "script/log/summary"),
+            ("get_script_log_output", {"log_id": 5011}, "script/log/output/logid/5011"),
+        ],
+    )
+    async def test_log_without_a_device_reaches_the_dvmdb_base(
+        self,
+        mock_client: FortiManagerClient,
+        mock_fmg_instance: MagicMock,
+        tool: str,
+        kwargs: dict[str, Any],
+        tail: str,
+        adom: str,
+        base: str,
+    ) -> None:
+        """The metadata gives these three a Global form. The forms with a
+        device have none there, so a Global read with ``device`` keeps
+        ``/dvmdb/adom/<adom>/...`` and is not pinned here."""
+        _answer_everything(mock_fmg_instance)
+
+        with patch.object(script_tools, "get_fmg_client", return_value=mock_client):
+            result = await getattr(script_tools, tool)(adom=adom, **kwargs)
+
+        assert "error" not in result
+        assert _sent(mock_fmg_instance) == [("get", base + tail)]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("tool", "kwargs", "path"),
+        [
+            ("get_script_log_latest", {}, "/dvmdb/adom/root/script/log/latest/device/fw1"),
+            ("get_script_log_summary", {}, "/dvmdb/adom/root/script/log/summary/device/fw1"),
+            (
+                "get_script_log_output",
+                {"log_id": 5011},
+                "/dvmdb/adom/root/script/log/output/device/fw1/logid/5011",
+            ),
+        ],
+    )
+    async def test_log_with_a_device_in_an_ordinary_adom(
+        self,
+        mock_client: FortiManagerClient,
+        mock_fmg_instance: MagicMock,
+        tool: str,
+        kwargs: dict[str, Any],
+        path: str,
+    ) -> None:
+        _answer_everything(mock_fmg_instance)
+
+        with patch.object(script_tools, "get_fmg_client", return_value=mock_client):
+            result = await getattr(script_tools, tool)(adom="root", device="fw1", **kwargs)
+
+        assert "error" not in result
+        assert _sent(mock_fmg_instance) == [("get", path)]
+
 
 # (tool, arguments besides adom and script)
 SCRIPT_RUN_TOOLS: list[tuple[str, dict[str, Any]]] = [
