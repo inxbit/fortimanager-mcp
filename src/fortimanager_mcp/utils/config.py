@@ -6,10 +6,16 @@ import os
 import stat
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import Field, ValidationError, field_validator
-from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    EnvSettingsSource,
+    NoDecode,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
 # Compute project root (3 levels up from this file: utils -> fortimanager_mcp -> src -> project)
 _PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
@@ -43,6 +49,23 @@ class SingleLineLogFormatter(logging.Formatter):
             prefix_length = _MAX_LOG_RECORD_LENGTH - len(_LOG_TRUNCATION_MARKER)
             return rendered[:prefix_length] + _LOG_TRUNCATION_MARKER
         return rendered
+
+
+#: Settings for which an empty or blank value counts as unset, in the process
+#: environment as in .env, so the next source applies (``env_setting``).
+_BLANK_IS_UNSET = frozenset({"DEFAULT_ADOM", "DEFAULT_DEVICE", "FMG_ALLOWED_OUTPUT_DIRS"})
+
+
+class _EnvWithoutBlank(EnvSettingsSource):
+    """The process environment, without an empty or blank value of a setting
+    in ``_BLANK_IS_UNSET``: such a value would hide the one in .env."""
+
+    def __call__(self) -> dict[str, Any]:
+        return {
+            name: value
+            for name, value in super().__call__().items()
+            if name not in _BLANK_IS_UNSET or not isinstance(value, str) or value.strip()
+        }
 
 
 class Settings(BaseSettings):
@@ -360,6 +383,19 @@ class Settings(BaseSettings):
             v.parent.mkdir(parents=True, exist_ok=True)
         return v
 
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        """The default sources and order, with ``_EnvWithoutBlank`` for the
+        process environment."""
+        return init_settings, _EnvWithoutBlank(settings_cls), dotenv_settings, file_secret_settings
+
     @property
     def has_token_auth(self) -> bool:
         """Check if API token authentication is configured."""
@@ -464,12 +500,13 @@ def env_setting(name: str) -> str | None:
 
     The process environment wins, the order Settings applies. It is read on
     each call, so a value set after the settings were loaded is seen too.
-    An empty or blank value from .env counts as unset: before .env was read
-    for these settings, such a line left the default.
+    For a setting in ``_BLANK_IS_UNSET``, an empty or blank value counts as
+    unset in either source, so the next one applies: the process
+    environment, then .env, then the default.
     """
-    if name in os.environ:
-        return os.environ[name]
-    value = getattr(get_settings(), name)
+    value = os.environ.get(name)
+    if value is None or not value.strip():
+        value = getattr(get_settings(), name)
     return value if isinstance(value, str) and value.strip() else None
 
 
