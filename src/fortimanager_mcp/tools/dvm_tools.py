@@ -1568,19 +1568,24 @@ async def check_device_variables(
     """Check a device's metadata variable values against what was imported.
 
     Use after ``add_model_device`` to confirm every ``meta_variables`` entry
-    landed as a per-device mapping. A device can hold one mapping per scope
-    ("global" and a VDOM such as "root"). A variable is reported as:
+    landed as a per-device mapping with the expected value; for a
+    password-type variable only the mapping is confirmed, not its value. A
+    device can hold one mapping per scope ("global" and a VDOM such as
+    "root"). A variable is reported as:
       - match: every mapping the device has holds the expected value
       - mismatch: a device mapping holds another value; one entry per
         differing scope, named in ``vdom``
-      - cannot_verify: a password-type variable the device has a mapping
+      - unverifiable: a password-type variable the device has a mapping
         for. Its value is not readable through this server, so it is not
-        compared; one entry per scope, with no value
+        compared; one entry per scope, with the scope and a reason and no
+        value
       - not_mapped: no device mapping, so templates get the ADOM default
       - undefined: no such variable exists in the ADOM
 
-    ``ok`` is true only when every expected variable is a match. An entry in
-    ``cannot_verify`` makes it false although nothing was found to differ.
+    ``ok`` is true when nothing that can be compared differs: ``mismatch``,
+    ``not_mapped`` and ``undefined`` are empty. An ``unverifiable`` entry
+    leaves it true, also when it is the only one, so ``ok`` does not confirm
+    a password value, a wrong one included; read ``unverifiable`` for those.
 
     Args:
         adom: ADOM name
@@ -1591,9 +1596,9 @@ async def check_device_variables(
             string.
 
     Returns:
-        dict: status, ok (all match), match / mismatch[{name, expected,
-        actual, vdom}] / cannot_verify[{name, vdom, reason}] / not_mapped /
-        undefined lists (password-type values masked)
+        dict: status, ok (nothing comparable differs), match /
+        mismatch[{name, expected, actual, vdom}] / unverifiable[{name, vdom,
+        reason}] / not_mapped / undefined lists (password-type values masked)
     """
     try:
         adom = validate_adom(adom)
@@ -1609,7 +1614,7 @@ async def check_device_variables(
 
         match: list[str] = []
         mismatch: list[dict[str, Any]] = []
-        cannot_verify: list[dict[str, Any]] = []
+        unverifiable: list[dict[str, Any]] = []
         not_mapped: list[dict[str, Any]] = []
         undefined: list[str] = []
         for name, want in wanted.items():
@@ -1627,7 +1632,7 @@ async def check_device_variables(
                     }
                 )
             elif name in secret:
-                cannot_verify.extend(
+                unverifiable.extend(
                     {"name": name, "vdom": m["vdom"], "reason": _PASSWORD_NOT_COMPARED}
                     for m in got["scopes"]
                 )
@@ -1642,10 +1647,12 @@ async def check_device_variables(
         return {
             "status": "success",
             "device": device,
-            "ok": not (mismatch or cannot_verify or not_mapped or undefined),
+            # A password-type value cannot be compared by design, so an
+            # unverifiable variable does not count against ok.
+            "ok": not (mismatch or not_mapped or undefined),
             "match": match,
             "mismatch": mismatch,
-            "cannot_verify": cannot_verify,
+            "unverifiable": unverifiable,
             "not_mapped": not_mapped,
             "undefined": undefined,
         }

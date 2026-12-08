@@ -642,24 +642,63 @@ class TestMetadataVariables:
         and always reported as a mismatch, with the correct value too."""
         result = await _check(_password_variables(raw_type, ("global", "root")), {"psk": _PASSWORD})
         assert result["status"] == "success", result
-        assert result["cannot_verify"] == [
+        assert result["unverifiable"] == [
             {"name": "psk", "vdom": "global", "reason": _NOT_COMPARED},
             {"name": "psk", "vdom": "root", "reason": _NOT_COMPARED},
         ]
+        assert "cannot_verify" not in result
         assert result["match"] == []
         assert result["mismatch"] == []
-        # Nothing was compared, so nothing is confirmed.
-        assert result["ok"] is False
+        # Nothing that can be compared differs.
+        assert result["ok"] is True
 
     @pytest.mark.asyncio
-    async def test_check_is_not_ok_when_a_password_variable_is_not_compared(self) -> None:
+    async def test_check_is_ok_when_everything_comparable_matches(self) -> None:
         result = await _check(
             _password_variables("password", ("global",)),
             {"psk": _PASSWORD, "hostname": "branch2"},
         )
         assert result["match"] == ["hostname"]
         assert result["mismatch"] == []
-        assert [e["name"] for e in result["cannot_verify"]] == ["psk"]
+        assert [e["name"] for e in result["unverifiable"]] == ["psk"]
+        assert result["ok"] is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("extra", "key", "entries"),
+        [
+            (
+                {"hostname": "branch9"},
+                "mismatch",
+                [
+                    {
+                        "name": "hostname",
+                        "expected": "branch9",
+                        "actual": "branch2",
+                        "vdom": "global",
+                    }
+                ],
+            ),
+            (
+                {"branch_id": "7"},
+                "not_mapped",
+                [{"name": "branch_id", "expected": "7", "default": "0"}],
+            ),
+            ({"no_such_variable": "1"}, "undefined", ["no_such_variable"]),
+        ],
+        ids=["mismatch", "not_mapped", "undefined"],
+    )
+    async def test_check_is_not_ok_when_a_comparable_variable_fails(
+        self, extra: dict[str, Any], key: str, entries: list[Any]
+    ) -> None:
+        """An unverifiable variable beside one that fails leaves ok false."""
+        variables = [
+            *_password_variables("password", ("global",)),
+            {"name": "branch_id", "type": 0, "value": "0", "dynamic_mapping": None},
+        ]
+        result = await _check(variables, {"psk": _PASSWORD, **extra})
+        assert [e["name"] for e in result["unverifiable"]] == ["psk"]
+        assert result[key] == entries
         assert result["ok"] is False
 
     @pytest.mark.asyncio
@@ -674,7 +713,7 @@ class TestMetadataVariables:
     async def test_check_reports_an_unmapped_password_variable_as_not_mapped(self) -> None:
         result = await _check(_password_variables("password", ()), {"psk": _PASSWORD})
         assert result["not_mapped"] == [{"name": "psk", "expected": MASK_VALUE, "default": ""}]
-        assert result["cannot_verify"] == []
+        assert result["unverifiable"] == []
         assert result["ok"] is False
 
     @pytest.mark.asyncio
@@ -688,14 +727,16 @@ class TestMetadataVariables:
             ((), "Pw-made-up-default"),
         ],
     )
+    @pytest.mark.parametrize("guess", [_PASSWORD, "Pw-made-up-guess"], ids=["right", "wrong"])
     async def test_check_never_repeats_a_password_value(
-        self, raw_type: Any, scopes: tuple[str, ...], default: str
+        self, raw_type: Any, scopes: tuple[str, ...], default: str, guess: str
     ) -> None:
-        result = await _check(_password_variables(raw_type, scopes, default), {"psk": _PASSWORD})
+        result = await _check(_password_variables(raw_type, scopes, default), {"psk": guess})
         assert result["status"] == "success", result
         text = json.dumps(result)
         assert _PASSWORD not in text
         assert "Pw-made-up-default" not in text
+        assert "Pw-made-up-guess" not in text
 
 
 _GUI_BLUEPRINT: dict[str, Any] = {
