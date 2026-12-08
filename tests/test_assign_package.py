@@ -150,6 +150,25 @@ class TestAssignPackageAdds:
         assert result["targets"] == [BRANCHES, FW1, FW3]
 
 
+class TestAssignPackageNeedsATarget:
+    @pytest.mark.asyncio
+    async def test_an_empty_list_is_refused_before_anything_is_sent(
+        self, package_wire: Any
+    ) -> None:
+        """The package and its read would both answer, so the refusal is the
+        only reason nothing is sent."""
+        wire = package_wire([FW1, FW2])
+
+        result = await _assign([])
+
+        assert wire.calls == []
+        assert result == {
+            "status": "error",
+            "message": "devices must name at least one target",
+            "error_code": "validation_error",
+        }
+
+
 class TestAssignPackageReadFirst:
     @pytest.mark.asyncio
     async def test_a_failed_read_writes_nothing(self, package_wire: Any) -> None:

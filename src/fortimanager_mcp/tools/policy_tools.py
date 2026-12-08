@@ -442,12 +442,15 @@ async def assign_package(
     a target already present is not added twice. When every requested
     target is already assigned, nothing is written. If the read fails,
     nothing is written and the error is returned. A change made to the list
-    by someone else between the read and the write is not seen.
+    by someone else between the read and the write is not seen. This tool
+    does not remove targets.
 
     Args:
         adom: ADOM name
         package: Package name
-        devices: Target devices [{"name": "FGT1", "vdom": "root"}, ...]
+        devices: Target devices [{"name": "FGT1", "vdom": "root"}, ...].
+            An empty list is refused with ``validation_error`` before
+            anything is read or written.
 
     Returns:
         dict: Assignment result with keys:
@@ -469,6 +472,8 @@ async def assign_package(
     try:
         adom = validate_adom(adom)
         package = validate_package_name(package)
+        if not devices:
+            raise ValidationError("devices must name at least one target")
         client = _get_client()
         unread = f"Could not read the current targets of package {package}, so nothing was assigned"
         try:
