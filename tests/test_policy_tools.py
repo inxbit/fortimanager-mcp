@@ -819,23 +819,21 @@ class TestPackageTools:
         mock_fmg_instance.update.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_assign_package_still_sends_an_empty_device_list(
+    async def test_assign_package_refuses_an_empty_device_list(
         self, mock_client: MagicMock, mock_fmg_instance: MagicMock
     ) -> None:
-        """Control: an empty list is sent and answered as before. There is no
-        unassign tool, so it may be how a caller clears the targets; what
-        FortiManager does with it was not measured (#150 item 1)."""
+        """An empty list is a validation_error before anything is read or
+        written, as the maintainer decided on #150 (item 1). Removing a
+        target is left to a tool of its own."""
+        mock_fmg_instance.get.return_value = (0, {"name": "default"})
         mock_fmg_instance.update.return_value = (0, {})
         with patch("fortimanager_mcp.tools.policy_tools.get_fmg_client", return_value=mock_client):
             result = await policy_tools.assign_package(adom="root", package="default", devices=[])
 
-        assert result == {
-            "status": "success",
-            "message": "Package default assigned to 0 device(s)",
-        }
-        mock_fmg_instance.update.assert_called_once_with(
-            "/pm/pkg/adom/root/default", **{"scope member": []}
-        )
+        assert result["status"] == "error"
+        assert result["error_code"] == "validation_error"
+        mock_fmg_instance.get.assert_not_called()
+        mock_fmg_instance.update.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_assign_package_sends_a_valid_device_list_as_given(

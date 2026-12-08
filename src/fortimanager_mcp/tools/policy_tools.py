@@ -434,7 +434,8 @@ async def assign_package(
         adom: ADOM name
         package: Package name
         devices: Target devices [{"name": "FGT1", "vdom": "root"}, ...]:
-            the keys ``name`` and ``vdom`` only; an empty list is sent as given
+            the keys ``name`` and ``vdom`` only. An empty list is refused
+            with ``validation_error`` before anything is sent.
 
     Returns:
         dict: Assignment result with keys:
@@ -454,10 +455,9 @@ async def assign_package(
     try:
         adom = validate_adom(adom)
         package = validate_package_name(package)
-        # An empty list is sent as before: there is no unassign tool, so it
-        # may be how a caller clears the targets (unmeasured, #150 item 1).
-        if not isinstance(devices, list) or devices:
-            devices = validate_install_scope(devices)
+        # An empty list is refused, as the maintainer decided on #150 (item
+        # 1): removing a target is left to a tool of its own.
+        devices = validate_install_scope(devices)
         client = _get_client()
         await client.assign_package(adom, package, devices)
 
