@@ -671,10 +671,16 @@ def validate_device_dict_list(devices: Any) -> list[dict[str, Any]]:
 
 
 def _device_or_group_name(name: str) -> str:
-    """A device name ("name[vdom]" included) or, failing that, a group name."""
+    """A device name or, failing that, a device group name.
+
+    A name with "[" is checked as a device name only: a group name holds
+    no "[", so the device name's refusal is the one that says what is wrong.
+    """
     try:
         return validate_device_name(name)
     except ValidationError:
+        if "[" in name:
+            raise
         return validate_object_name(name, "device group")
 
 
@@ -689,8 +695,9 @@ def validate_install_scope(devices: Any) -> list[dict[str, str]]:
 
     An entry with a vdom is a device. An entry without one may also be a
     device group, as validate_install_on reads it, so its name passes as a
-    device name ("name[vdom]" included) or as a group name, which may hold
-    spaces and parentheses (#150).
+    device name or as a group name, which may hold spaces and parentheses
+    (#150). A "[vdom]" suffix is refused either way: the VDOM goes in
+    "vdom".
     """
     devices = validate_device_dict_list(devices)
     if not devices:

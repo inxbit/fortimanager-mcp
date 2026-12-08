@@ -906,6 +906,27 @@ class TestPackageTools:
         mock_fmg_instance.update.assert_not_called()
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("name", ["fw1[dmz x]", "fw1[]", "fw1[dmz]x", "fw1[dmz"])
+    async def test_assign_package_refuses_a_bad_vdom_suffix_as_the_install_scopes_do(
+        self, mock_client: MagicMock, mock_fmg_instance: MagicMock, name: str
+    ) -> None:
+        """An entry without vdom may name a device group, but a group name
+        holds no "[": the refusal is the device name's, as on main (#152)."""
+        mock_fmg_instance.update.return_value = (0, {})
+        with patch("fortimanager_mcp.tools.policy_tools.get_fmg_client", return_value=mock_client):
+            result = await policy_tools.assign_package(
+                adom="root", package="default", devices=[{"name": name}]
+            )
+
+        assert result == {
+            "status": "error",
+            "message": f"Invalid device name '{name}'. A VDOM suffix must be exactly "
+            "'name[vdom]', the VDOM alphanumeric, underscore or hyphen.",
+            "error_code": "validation_error",
+        }
+        mock_fmg_instance.update.assert_not_called()
+
+    @pytest.mark.asyncio
     async def test_assign_package_sends_what_was_checked(
         self, mock_client: MagicMock, mock_fmg_instance: MagicMock
     ) -> None:
