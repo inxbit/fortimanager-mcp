@@ -1413,9 +1413,9 @@ class TestAddAnswerThatIsNotADict:
 class TestDeviceAnswerThatIsNotADict:
     """The request went out and its answer carries no dict. add_device,
     delete_device and the two bulk tools read the task id (add_device also
-    the echoed device) from it. They report the request as add_model_device
-    does (see TestAddAnswerThatIsNotADict), not an internal error for an add
-    or delete that was sent."""
+    the echoed device) from it. They answer success for it, as
+    add_model_device does (see TestAddAnswerThatIsNotADict), not an internal
+    error for an add or delete that was sent."""
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("answer", [None, [], "OK"])
