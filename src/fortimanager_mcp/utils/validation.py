@@ -743,18 +743,20 @@ def obj_base(adom: str) -> str:
     """The object-database path segment for an ADOM, Global included.
 
     The Global ADOM is not addressed as an ADOM named "global": it has its
-    own branch of the tree. Live-verified against a lab FortiManager --
-    ``/pm/config/global/obj/firewall/address`` returns objects, while
-    ``/pm/config/adom/global/obj/firewall/address`` is refused with
-    "Invalid url".
+    own branch of the tree. Measured read-only on FortiManager 8.0.2:
+    ``/pm/config/global/obj/firewall/address`` and ``.../service/custom``
+    answer, while ``/pm/config/adom/global/obj/...`` is refused with -11,
+    the code the client also reads as an expired session, so it logs in
+    again once before the request fails.
 
     Shared rather than reimplemented: object_usage_tools had this branch,
     security_profile_tools hardcoded ``adom/{adom}`` and so could never
     reach Global on any of its twenty call sites (upstream #82). A second
     private copy of this rule is how the first one stayed unnoticed.
 
-    The ``/dvmdb`` workspace paths follow the same rule
-    (``/dvmdb/global/workspace/lock``), so they use it as well.
+    The ``/dvmdb`` workspace and script paths follow the same rule
+    (``/dvmdb/global/workspace/lock``, ``/dvmdb/global/script/execute``),
+    so they use it as well.
     """
     return "global" if adom.lower() == "global" else f"adom/{adom}"
 

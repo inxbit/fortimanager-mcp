@@ -1,12 +1,12 @@
-"""Object-database paths for the Global ADOM.
+"""Object-database, workspace and script paths for the Global ADOM.
 
 The Global ADOM has its own branch of the tree: ``obj_base()`` in
 ``utils/validation.py`` gives ``global`` for it and ``adom/{adom}`` for
-every other ADOM. Its docstring records the live evidence for
-``firewall/address`` only: ``/pm/config/global/obj/firewall/address``
-returns objects and ``/pm/config/adom/global/obj/firewall/address`` is
-refused with "Invalid url". That every other object table takes the same
-form is assumed, not measured.
+every other ADOM. Its docstring records the evidence, measured read-only
+on FortiManager 8.0.2: ``/pm/config/global/obj/firewall/address`` and
+``.../service/custom`` answer, and ``/pm/config/adom/global/obj/...`` is
+refused with -11. That every other object table takes the same form is
+assumed, not measured.
 
 Every request below reaches a fake pyFMG under the real client. Each verb
 answers success, so a tool that stops before sending would send nothing

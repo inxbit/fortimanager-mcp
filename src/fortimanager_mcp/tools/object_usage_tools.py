@@ -99,10 +99,10 @@ def _obj_path(adom: str, object_type: str) -> str:
     """Build the object-database path for an ADOM, Global included.
 
     The Global ADOM is not addressed as an ADOM named "global": it has its
-    own branch of the tree. Live-verified against a lab FortiManager --
-    ``/pm/config/global/obj/firewall/address`` returns objects, while
-    ``/pm/config/adom/global/obj/firewall/address`` is refused with
-    "Invalid url". find_duplicate_objects built the second form and so
+    own branch of the tree. Measured read-only on FortiManager 8.0.2:
+    ``/pm/config/global/obj/firewall/address`` answers, while
+    ``/pm/config/adom/global/obj/firewall/address`` is refused with -11
+    (see obj_base). find_duplicate_objects built the second form and so
     could never work against Global (upstream #71); it and
     _where_used_obj_ref, which had the special case, now share this.
     """
