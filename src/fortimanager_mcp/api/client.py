@@ -2717,27 +2717,33 @@ class FortiManagerClient:
     # =========================================================================
     # Workspace Mode (ADOM Locking)
     # =========================================================================
+    #
+    # The Global ADOM's workspace is /dvmdb/global/workspace/..., the FNDN
+    # form that pyFMG's own lock helpers use too (obj_base gives "global").
 
     async def lock_adom(self, adom: str) -> dict[str, Any]:
         """Lock an ADOM for editing (workspace mode).
 
         FNDN: EXEC /dvmdb/adom/{adom}/workspace/lock
+        (Global: /dvmdb/global/workspace/lock)
         """
-        return await self.execute(f"/dvmdb/adom/{adom}/workspace/lock")
+        return await self.execute(f"/dvmdb/{obj_base(adom)}/workspace/lock")
 
     async def unlock_adom(self, adom: str) -> dict[str, Any]:
         """Unlock an ADOM (workspace mode).
 
         FNDN: EXEC /dvmdb/adom/{adom}/workspace/unlock
+        (Global: /dvmdb/global/workspace/unlock)
         """
-        return await self.execute(f"/dvmdb/adom/{adom}/workspace/unlock")
+        return await self.execute(f"/dvmdb/{obj_base(adom)}/workspace/unlock")
 
     async def commit_adom(self, adom: str) -> dict[str, Any]:
         """Commit changes to an ADOM (workspace mode).
 
         FNDN: EXEC /dvmdb/adom/{adom}/workspace/commit
+        (Global: /dvmdb/global/workspace/commit)
         """
-        return await self.execute(f"/dvmdb/adom/{adom}/workspace/commit")
+        return await self.execute(f"/dvmdb/{obj_base(adom)}/workspace/commit")
 
     # =========================================================================
     # Device Proxy - Execute Commands on Managed Devices

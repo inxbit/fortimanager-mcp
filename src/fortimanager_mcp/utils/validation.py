@@ -752,6 +752,9 @@ def obj_base(adom: str) -> str:
     security_profile_tools hardcoded ``adom/{adom}`` and so could never
     reach Global on any of its twenty call sites (upstream #82). A second
     private copy of this rule is how the first one stayed unnoticed.
+
+    The ``/dvmdb`` workspace paths follow the same rule
+    (``/dvmdb/global/workspace/lock``), so they use it as well.
     """
     return "global" if adom.lower() == "global" else f"adom/{adom}"
 

@@ -20,9 +20,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from fortimanager_mcp.api.client import FortiManagerClient
-from fortimanager_mcp.tools import object_tools, script_tools
+from fortimanager_mcp.tools import object_tools, script_tools, system_tools
 from fortimanager_mcp.tools import security_profile_advanced_tools as adv
-from fortimanager_mcp.utils import task_guard
+from fortimanager_mcp.utils import adom_locks, task_guard
 from fortimanager_mcp.utils.config import get_settings
 
 VERBS = ("get", "add", "set", "update", "delete", "execute")
@@ -258,6 +258,80 @@ class TestOtherObjectTables:
         await getattr(mock_client, method)(adom, *args)
 
         assert _sent(mock_fmg_instance) == [(verb, base + tail)]
+
+
+#: (adom given, the /dvmdb base its workspace and script requests must reach)
+DVMDB_BASES = [
+    ("global", "/dvmdb/global/"),
+    ("Global", "/dvmdb/global/"),
+    ("GLOBAL", "/dvmdb/global/"),
+    ("root", "/dvmdb/adom/root/"),
+]
+
+
+class TestWorkspace:
+    """Lock, unlock and commit of the Global ADOM use FNDN's
+    ``/dvmdb/global/workspace/...``, as pyFMG's own lock helpers do. The
+    maintainer measured read-only on 8.0.2 that
+    ``/dvmdb/adom/global/workspace/lockinfo`` answers -11. The writes below
+    were not sent to an appliance."""
+
+    @pytest.fixture(autouse=True)
+    def _no_tracked_locks(self) -> Any:
+        adom_locks._reset()
+        yield
+        adom_locks._reset()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("adom", "base"), DVMDB_BASES)
+    @pytest.mark.parametrize(
+        ("method", "tail"),
+        [
+            ("lock_adom", "workspace/lock"),
+            ("unlock_adom", "workspace/unlock"),
+            ("commit_adom", "workspace/commit"),
+        ],
+    )
+    async def test_client_method_reaches_the_workspace(
+        self,
+        mock_client: FortiManagerClient,
+        mock_fmg_instance: MagicMock,
+        method: str,
+        tail: str,
+        adom: str,
+        base: str,
+    ) -> None:
+        _answer_everything(mock_fmg_instance)
+
+        await getattr(mock_client, method)(adom)
+
+        assert _sent(mock_fmg_instance) == [("execute", base + tail)]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("adom", "base"), DVMDB_BASES)
+    async def test_the_tools_and_the_release_at_shutdown(
+        self,
+        mock_client: FortiManagerClient,
+        mock_fmg_instance: MagicMock,
+        adom: str,
+        base: str,
+    ) -> None:
+        _answer_everything(mock_fmg_instance)
+
+        with patch.object(system_tools, "get_fmg_client", return_value=mock_client):
+            assert (await system_tools.lock_adom(adom=adom))["status"] == "success"
+            assert (await system_tools.commit_adom(adom=adom))["status"] == "success"
+            assert (await system_tools.unlock_adom(adom=adom))["status"] == "success"
+            assert (await system_tools.lock_adom(adom=adom))["status"] == "success"
+        await adom_locks.release_held_locks(mock_client)
+
+        assert _sent(mock_fmg_instance) == [
+            ("execute", base + "workspace/lock"),
+            ("execute", base + "workspace/commit"),
+            ("execute", base + "workspace/unlock"),
+            ("execute", base + "workspace/lock"),
+            ("execute", base + "workspace/unlock"),
+        ]
 
 
 # (tool, arguments besides adom and script)
