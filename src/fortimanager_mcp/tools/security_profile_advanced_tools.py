@@ -405,15 +405,16 @@ async def add_ips_sensor_signature_override(
     `default_action` / `default_status` to add a broad filter entry
     instead (matches every signature meeting those criteria).
 
-    An entry with no `rule`, and no `severity`, `default_action` or
-    `default_status` other than "all", matches every signature:
-    FortiManager 8.0.2 stores it with every filter set to "all", so its
-    action applies to all of them. Such an entry is refused unless confirm
-    is set: nothing is written, and the error says why. With it, the entry
-    is sent and the answer carries a `warning` saying so. An empty `rule`
-    or `severity` list that leaves no criterion is refused, confirm or
-    not; one beside a real criterion is dropped and the entry sent as
-    before.
+    An entry with no `rule`, a `severity` unset or holding "all", and a
+    `default_action` and `default_status` unset or "all", matches every
+    signature: FortiManager 8.0.2 stores it with every filter set to "all",
+    so its action applies to all of them. Such an entry is refused unless
+    confirm is set: nothing is written, and the error says why. With it,
+    the entry is sent and the answer carries a `warning` saying so. A
+    severity list holding "all" beside a level counts as "all"; what
+    FortiManager stores for it was not measured. An empty `rule` or
+    `severity` list that leaves no criterion is refused, confirm or not;
+    one beside a real criterion is dropped and the entry sent as before.
 
     Args:
         adom: ADOM name
@@ -490,7 +491,9 @@ async def add_ips_sensor_signature_override(
         # An empty list is dropped, and an entry with no criterion is stored
         # with every filter set to "all" (measured on FortiManager 8.0.2), so
         # it matches every signature. "all" given as a value narrows nothing
-        # either. An empty list beside a real criterion is sent as before.
+        # either, and a severity list holding it beside a level counts as
+        # "all" (unmeasured; confirm passes it). An empty list beside a real
+        # criterion is sent as before.
         has_criterion = bool(
             rule
             or (severity and "all" not in {str(s).strip().lower() for s in severity})
@@ -510,8 +513,9 @@ async def add_ips_sensor_signature_override(
         # Refused unless asked for, as a tunnel radio is in
         # assign_vap_to_wtp_profile: a warning in a result is too easy to miss.
         no_criterion = (
-            "This entry has no rule, and no severity, default_action or default_status "
-            "other than 'all', so it matches every signature"
+            "This entry has no rule, its severity is unset or holds 'all', and its "
+            "default_action and default_status are unset or 'all', so it matches every "
+            "signature"
         )
         if not has_criterion and not confirm:
             raise ValidationError(

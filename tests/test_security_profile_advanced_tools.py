@@ -336,6 +336,8 @@ class TestIpsSensorTools:
             {"default_action": "all"},
             {"default_status": "all"},
             {"severity": ["all"]},
+            {"severity": [" All "]},
+            {"default_action": "ALL"},
             {"severity": ["critical", "all"], "default_action": "all"},
         ],
     )
@@ -345,10 +347,13 @@ class TestIpsSensorTools:
         mock_fmg_instance: MagicMock,
         criteria: dict[str, Any],
     ) -> None:
-        """No rule, and no severity, default_action or default_status other
-        than "all": the entry matches every signature (FortiManager 8.0.2
-        stores it with every filter set to "all"), so it is refused unless
-        confirm=True, as a tunnel radio is in assign_vap_to_wtp_profile."""
+        """No rule, a severity unset or holding "all", and a default_action
+        and default_status unset or "all": the entry matches every signature
+        (FortiManager 8.0.2 stores it with every filter set to "all"), so it
+        is refused unless confirm=True, as a tunnel radio is in
+        assign_vap_to_wtp_profile. A severity list holding "all" beside a
+        level counts as "all": what FortiManager does with it is not
+        measured, and the refusal can be passed with confirm=True."""
         mock_fmg_instance.add.return_value = (0, {})
         with patch(
             "fortimanager_mcp.tools.security_profile_advanced_tools.get_fmg_client",
@@ -360,10 +365,10 @@ class TestIpsSensorTools:
 
         assert result == {
             "status": "error",
-            "message": "This entry has no rule, and no severity, default_action or "
-            "default_status other than 'all', so it matches every signature: its action "
-            "'pass' (status 'enable') would apply to all of them. Nothing was changed. "
-            "Give a criterion, or pass confirm=True to add it.",
+            "message": "This entry has no rule, its severity is unset or holds 'all', "
+            "and its default_action and default_status are unset or 'all', so it matches "
+            "every signature: its action 'pass' (status 'enable') would apply to all of "
+            "them. Nothing was changed. Give a criterion, or pass confirm=True to add it.",
             "error_code": "validation_error",
         }
         mock_fmg_instance.add.assert_not_called()
@@ -399,9 +404,10 @@ class TestIpsSensorTools:
             "status": "success",
             "sensor": "Custom-IPS",
             "message": "Signature override added to IPS sensor Custom-IPS",
-            "warning": "This entry has no rule, and no severity, default_action or "
-            "default_status other than 'all', so it matches every signature, as asked: "
-            "its action 'pass' (status 'enable') applies to all of them.",
+            "warning": "This entry has no rule, its severity is unset or holds 'all', "
+            "and its default_action and default_status are unset or 'all', so it matches "
+            "every signature, as asked: its action 'pass' (status 'enable') applies to "
+            "all of them.",
         }
         mock_fmg_instance.add.assert_called_once_with(
             "/pm/config/adom/root/obj/ips/sensor/Custom-IPS/entries",
